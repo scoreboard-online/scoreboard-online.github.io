@@ -81,6 +81,7 @@ let completedSets = [];
 let finished = null;
 let finishTimer;
 let pendingPoint;
+let livePoints;
 const winnerDuration = 30_000;
 let openingNames = [];
 let captureOpeningNames = true;
@@ -110,7 +111,7 @@ try {
 function render() {
   for (const tile of tiles) {
     const key = tile.dataset.score;
-    const value = score[key];
+    const value = livePoints?.[key] ?? score[key];
     tile.textContent = value;
     const manual = corrected[key] === true;
     tile.setAttribute('aria-label', labelFor(tile) + ', ' + value
@@ -173,6 +174,7 @@ function advanceSet() {
 function update(values) {
   if (finished) return;
   pendingPoint = undefined;
+  livePoints = undefined;
   const updatePoints = 'left' in values && 'right' in values;
   if (Object.entries(values).every(([key, value]) => score[key] === value)
       && !(updatePoints && (corrected.left || corrected.right))) return;
@@ -195,6 +197,7 @@ function update(values) {
 for (const button of document.querySelectorAll('[data-step]')) {
   button.addEventListener('click', () => {
     if (finished) return;
+    livePoints = undefined;
     pendingPoint = undefined;
     const { side, step } = button.dataset;
     const before = score[side];
@@ -261,6 +264,7 @@ function resetBoard() {
   status.textContent = namesPrompt();
   history.length = 0;
   clearTimeout(finishTimer);
+  livePoints = undefined;
   pendingPoint = undefined;
   finished = null;
   completedSets = [];
@@ -396,10 +400,11 @@ if (!SpeechRecognition || !window.isSecureContext) {
   const recognition = new SpeechRecognition();
   recognition.lang = t('sk-SK', 'en-GB');
   recognition.continuous = true;
-  recognition.interimResults = false;
+  recognition.interimResults = true;
   recognition.maxAlternatives = 5;
   let listening = false;
   let restarting;
+  let retryCount = 0;
   let wakeLock;
 
   async function keepScreenOn() {
@@ -441,9 +446,12 @@ if (!SpeechRecognition || !window.isSecureContext) {
       clearTimeout(restarting);
       restarting = undefined;
       recognition.abort();
+      livePoints = undefined;
+      render();
       status.textContent = t('Mikrofón je vypnutý.', 'Microphone is off.');
     } else {
       showVoiceState(true);
+      retryCount = 0;
       openingNames = [];
       captureOpeningNames = true;
       pendingPoint = undefined;
@@ -475,10 +483,25 @@ if (!SpeechRecognition || !window.isSecureContext) {
   };
   recognition.onresult = event => {
     if (!listening || finished || document.querySelector('dialog[open]')) return;
+    livePoints = undefined;
     for (let index = event.resultIndex; index < event.results.length; index += 1) {
       const result = event.results[index];
-      if (!result.isFinal) continue;
       const transcript = result[0].transcript.trim();
+      if (!result.isFinal) {
+        if (captureOpeningNames || pendingPoint || !/\s|[:/–-]/.test(transcript)) continue;
+        const series = parseScoreSeries(transcript);
+        let previous = livePoints || score;
+        for (const points of series) {
+          if (!('left' in points)) break;
+          const leftGain = points.left - previous.left;
+          const rightGain = points.right - previous.right;
+          if (leftGain < 0 || rightGain < 0 || leftGain + rightGain > 1) break;
+          livePoints = points;
+          previous = points;
+        }
+        continue;
+      }
+      retryCount = 0;
       if (captureOpeningNames) {
         openingNames.push(...openingNameWords(transcript));
         const names = resolveOpeningPlayers(openingNames, roster, aliases);
@@ -498,19 +521,19 @@ if (!SpeechRecognition || !window.isSecureContext) {
       let scores = pendingPoint && single !== undefined
         ? [{ left: pendingPoint.value, right: single }]
         : parseScoreSeries(transcript);
-      if (!scores.length && single !== undefined) {
-        pendingPoint = { value: single, time: now };
-        status.textContent = t('Povedz druhé číslo skóre.', 'Say the second score number.');
-        continue;
-      }
-      pendingPoint = undefined;
-      if (!scores.length && /(?:\d|\bnula\b|\bjedna\b|\bjeden\b|\bone\b|\bzero\b)/iu.test(transcript)) {
+      if (!scores.length) {
         const alternatives = Array.from(result).slice(1)
           .map(item => parseScoreSeries(item.transcript)).filter(items => items.length);
         if (alternatives.length && alternatives.every(items => JSON.stringify(items) === JSON.stringify(alternatives[0]))) {
           [scores] = alternatives;
         }
       }
+      if (!scores.length && single !== undefined) {
+        pendingPoint = { value: single, time: now };
+        status.textContent = t('Povedz druhé číslo skóre.', 'Say the second score number.');
+        continue;
+      }
+      pendingPoint = undefined;
       if (scores.length) {
         for (const values of scores) update(values);
         const latest = scores.at(-1);
@@ -529,6 +552,12 @@ if (!SpeechRecognition || !window.isSecureContext) {
   };
   recognition.onerror = event => {
     if (!listening || event.error === 'no-speech') return;
+    if (event.error === 'aborted') return;
+    if (!desktopBrave && event.error === 'network' && retryCount < 2) {
+      retryCount += 1;
+      status.textContent = t('Obnovujem hlasové počúvanie…', 'Reconnecting speech recognition…');
+      return;
+    }
     showVoiceState(false);
     if (desktopBrave && ['network', 'language-not-supported', 'language-unavailable', 'service-not-allowed'].includes(event.error)) {
       status.textContent = speechServiceMessage();
@@ -543,11 +572,13 @@ if (!SpeechRecognition || !window.isSecureContext) {
     }[event.error] || t('Počúvanie sa prerušilo. Zapni mikrofón znova.', 'Listening stopped. Turn the microphone on again.');
   };
   recognition.onend = () => {
+    livePoints = undefined;
+    render();
     if (listening) {
       restarting = setTimeout(() => {
         restarting = undefined;
         start();
-      }, 30);
+      }, retryCount ? 250 * retryCount : 30);
     }
   };
   document.addEventListener('visibilitychange', keepScreenOn);
