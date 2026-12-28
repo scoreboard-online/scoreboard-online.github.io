@@ -89,7 +89,7 @@ function render() {
     tile.setAttribute('aria-label', labelFor(tile) + ', ' + value
       + (manual ? t(', ručne opravené', ', manually adjusted') : '') + (tile.matches('button') ? t('. Upraviť', '. Edit') : ''));
     tile.classList.toggle('corrected', manual);
-    tile.classList.toggle('compact', value >= 100 || (tile.classList.contains('sets') && value >= 10));
+    tile.dataset.digits = String(value).length;
   }
   leftName.textContent = players[0] || defaultPlayerName(0);
   rightName.textContent = players[1] || defaultPlayerName(1);
