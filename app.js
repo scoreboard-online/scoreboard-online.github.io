@@ -7,7 +7,8 @@ const launch = new URL(location.href);
 const launchLanguage = launch.searchParams.get('jazyk');
 if (launchLanguage === 'en' || launchLanguage === 'sk') setLanguage(launchLanguage);
 
-const readyMessage = () => t('Povedz napríklad „sedem päť“.', 'Say “seven five” to set the score.');
+const namesPrompt = () => t('Povedz mená hráčov.', 'Say the player names.');
+const scorePrompt = () => t('Povedz „jedna nula“.', 'Say “one zero”.');
 const defaultPlayerName = index => t('HRÁČ ', 'PLAYER ') + (index + 1);
 const labelFor = tile => t(tile.dataset.label, tile.dataset.labelEn);
 let changeSpeechLanguage = () => {};
@@ -17,7 +18,7 @@ for (const button of document.querySelectorAll('[data-language]')) {
     setLanguage(button.dataset.language);
     translatePage();
     matchHistory.refresh();
-    status.textContent = readyMessage();
+    status.textContent = captureOpeningNames ? namesPrompt() : scorePrompt();
     changeSpeechLanguage();
     if (voice.disabled) showUnavailable();
     render();
@@ -230,6 +231,7 @@ newMatch.addEventListener('close', () => {
 function resetBoard() {
   openingNames = [];
   captureOpeningNames = true;
+  status.textContent = namesPrompt();
   history.length = 0;
   clearTimeout(finishTimer);
   previewPoints = undefined;
@@ -263,11 +265,11 @@ function setPlayers(pair) {
   }
   openingNames = [];
   captureOpeningNames = false;
+  status.textContent = scorePrompt();
   if (pair.every((name, index) => name === players[index])) return;
   snapshot();
   players = pair;
   save();
-  status.textContent = players.join(' · ');
 }
 
 for (const button of [leftName, rightName]) {
@@ -439,8 +441,8 @@ if (!SpeechRecognition || !window.isSecureContext) {
   };
   recognition.onstart = () => {
     if (listening) status.textContent = captureOpeningNames
-      ? t('Počúvam. Povedz mená oboch hráčov.', 'Listening. Say both player names.')
-      : t('Počúvam. Povedz stav, napríklad „sedem päť“.', 'Listening. Say the score, for example “seven five”.');
+      ? namesPrompt()
+      : scorePrompt();
   };
   recognition.onresult = event => {
     if (!listening || finished || document.querySelector('dialog[open]')) return;
@@ -454,7 +456,7 @@ if (!SpeechRecognition || !window.isSecureContext) {
         if (openingNames.length < 2) {
           status.textContent = openingNames.length
             ? t('Povedz meno druhého hráča.', 'Say the second player’s name.')
-            : t('Povedz mená oboch hráčov.', 'Say both player names.');
+            : namesPrompt();
           continue;
         }
         const names = openingNames.slice(0, 2).map(name => name.toLocaleUpperCase('sk'));
@@ -519,6 +521,8 @@ if (!SpeechRecognition || !window.isSecureContext) {
 }
 
 translatePage();
+if (voice.disabled) showUnavailable();
+else status.textContent = namesPrompt();
 if (launch.searchParams.has('novy-zapas') || launchLanguage) {
   const cleanStart = launch.searchParams.has('novy-zapas');
   launch.searchParams.delete('novy-zapas');
