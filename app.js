@@ -1,10 +1,31 @@
 import { language, setLanguage, t, translatePage } from './language.js';
-import { emptyScore, MAX_SCORE, openingNameWords, parsePlayers, parseScoreSeries, parseSingleScore, servingSide, setWinner } from './score.js';
+import { emptyScore, MAX_SCORE, normalizePlayer, openingNameWords, parsePlayers, parseScoreSeries, parseSingleScore, resolveOpeningPlayers, servingSide, setWinner } from './score.js';
 
 import { createMatchHistory } from './matches.js';
 
 const launch = new URL(location.href);
 const launchLanguage = launch.searchParams.get('jazyk');
+const rosterImport = new URLSearchParams(launch.hash.slice(1));
+const rosterKey = 'scoreboard-player-roster';
+let roster = [];
+let aliases = {};
+try {
+  const savedRoster = JSON.parse(localStorage.getItem(rosterKey) || '{}');
+  roster = Array.isArray(savedRoster.names) ? savedRoster.names : [];
+  aliases = savedRoster.aliases || {};
+  if (rosterImport.has('hraci')) {
+    const incoming = rosterImport.get('hraci').split(',').map(name => name.trim().toLocaleUpperCase('sk'))
+      .filter(name => /^\p{L}[\p{L}\p{M}'’ -]{0,39}$/u.test(name));
+    roster = [...new Map([...roster, ...incoming].map(name => [normalizePlayer(name), name])).values()];
+    for (const entry of rosterImport.getAll('prepis')) {
+      const [heard, intended] = entry.split(':').map(normalizePlayer);
+      if (heard && roster.some(name => normalizePlayer(name) === intended)) aliases[heard] = intended;
+    }
+    localStorage.setItem(rosterKey, JSON.stringify({ names: roster, aliases }));
+  }
+} catch {
+  // Voice and manual input still work without a saved list.
+}
 if (launchLanguage === 'en' || launchLanguage === 'sk') setLanguage(launchLanguage);
 
 const namesPrompt = () => t('Povedz mená hráčov.', 'Say the player names.');
@@ -38,6 +59,12 @@ const leftName = document.querySelector('#left-name');
 const rightName = document.querySelector('#right-name');
 const playerLeft = document.querySelector('#player-left');
 const playerRight = document.querySelector('#player-right');
+const rosterOptions = document.querySelector('#player-roster');
+for (const name of roster) {
+  const option = document.createElement('option');
+  option.value = name;
+  rosterOptions.append(option);
+}
 let players = ['', ''];
 let matchId = crypto.randomUUID?.() || String(Date.now());
 let editedKey;
@@ -454,13 +481,13 @@ if (!SpeechRecognition || !window.isSecureContext) {
       const transcript = result[0].transcript.trim();
       if (captureOpeningNames) {
         openingNames.push(...openingNameWords(transcript));
-        if (openingNames.length < 2) {
+        const names = resolveOpeningPlayers(openingNames, roster, aliases);
+        if (names.length < 2) {
           status.textContent = openingNames.length
             ? t('Povedz meno druhého hráča.', 'Say the second player’s name.')
             : namesPrompt();
           continue;
         }
-        const names = openingNames.slice(0, 2).map(name => name.toLocaleUpperCase('sk'));
         openingNames = [];
         setPlayers(names);
         continue;
@@ -529,10 +556,11 @@ if (!SpeechRecognition || !window.isSecureContext) {
 translatePage();
 if (voice.disabled) showUnavailable();
 else status.textContent = namesPrompt();
-if (launch.searchParams.has('novy-zapas') || launchLanguage) {
+if (launch.searchParams.has('novy-zapas') || launchLanguage || rosterImport.has('hraci')) {
   const cleanStart = launch.searchParams.has('novy-zapas');
   launch.searchParams.delete('novy-zapas');
   launch.searchParams.delete('jazyk');
+  if (rosterImport.has('hraci')) launch.hash = '';
   window.history.replaceState(null, '', launch);
   if (cleanStart) {
     if (finished && !finished.saved) await saveFinished();

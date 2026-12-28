@@ -132,3 +132,26 @@ export function openingNameWords(transcript) {
   return (transcript.match(/\p{L}[\p{L}\p{M}'’-]*/gu) || [])
     .filter(word => !/^(?:a|and|proti|versus|vs)$/iu.test(word) && word.length <= 40);
 }
+
+export function resolveOpeningPlayers(words, roster, aliases) {
+  const names = new Map(roster.map(name => [normalizePlayer(name), name]));
+  const maxWords = Math.max(1, ...roster.map(name => name.split(' ').length));
+  const result = [];
+  let start = 0;
+  while (start < words.length && result.length < 2) {
+    let end = Math.min(words.length, start + maxWords);
+    let known;
+    for (; end > start; end -= 1) {
+      const key = normalizePlayer(words.slice(start, end).join(' '));
+      known = names.get(key) || names.get(normalizePlayer(aliases[key] || ''));
+      if (known) break;
+    }
+    result.push(known || words[start].toLocaleUpperCase('sk'));
+    start = known ? end : start + 1;
+  }
+  return result;
+}
+
+export function normalizePlayer(name) {
+  return name.toLocaleLowerCase('sk').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+}

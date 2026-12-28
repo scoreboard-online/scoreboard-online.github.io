@@ -77,8 +77,9 @@
   <dialog id="players">
     <form method="dialog">
       <h2 data-en="Players">Hráči</h2>
-      <label><span data-en="Left player">Meno vľavo</span> <input id="player-left" maxlength="40" required></label>
-      <label><span data-en="Right player">Meno vpravo</span> <input id="player-right" maxlength="40" required></label>
+      <datalist id="player-roster"></datalist>
+      <label><span data-en="Left player">Meno vľavo</span> <input id="player-left" list="player-roster" maxlength="40" required></label>
+      <label><span data-en="Right player">Meno vpravo</span> <input id="player-right" list="player-roster" maxlength="40" required></label>
       <div class="actions">
         <button value="cancel" formnovalidate data-en="Cancel">Zrušiť</button>
         <button value="save" data-en="Save">Uložiť</button>
