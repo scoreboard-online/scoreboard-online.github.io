@@ -1,9 +1,23 @@
 import { t } from './language.js';
-import { createEmail, createWorkbook } from './workbook.js';
 
 const key = 'stolny-tenis-matches';
 const endpoint = './api/results';
 const formatDate = date => new Intl.DateTimeFormat(t('sk-SK', 'en-GB'), { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(date));
+
+function formatMatch(record) {
+  const locale = t('sk-SK', 'en-GB');
+  const playedAt = new Date(record.date);
+  const date = new Intl.DateTimeFormat(locale, {
+    day: '2-digit', month: '2-digit', year: 'numeric',
+  }).format(playedAt).replace(/\.\s+(?=\d)/g, '.');
+  const time = new Intl.DateTimeFormat(locale, {
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).format(playedAt);
+  const sets = (record.completedSets || []).map(set => '(' + set.left + ' : ' + set.right + ')').join(', ');
+  return date + ', ' + time + ' · ' + record.players.join(' – ')
+    + t(' · sety ', ' · sets ') + record.leftSets + ' : ' + record.rightSets
+    + (sets ? ' ' + sets : '');
+}
 
 function correctionText(correction) {
   const side = correction.side === 'left' ? t('vľavo', 'left') : t('vpravo', 'right');
@@ -18,9 +32,6 @@ export function createMatchHistory() {
   const list = document.querySelector('#match-list');
   const status = document.querySelector('#sync-status');
   const download = document.querySelector('#export-results');
-  const excel = document.querySelector('#export-excel');
-  const email = document.querySelector('#email-results');
-  const emailStatus = document.querySelector('#email-status');
   let synced;
   let records = new Map();
   let requests = Promise.resolve();
@@ -46,13 +57,7 @@ export function createMatchHistory() {
       : t('Zobrazená je história uložená v tomto zariadení.', 'Showing results saved on this device.');
     for (const record of sorted()) {
       const row = document.createElement('li');
-      row.textContent = formatDate(record.date) + ' · ' + record.players.join(' – ')
-        + t(' · sety ', ' · sets ') + record.leftSets + ' : ' + record.rightSets;
-      if (record.completedSets?.length) {
-        const sets = document.createElement('p');
-        sets.textContent = record.completedSets.map(set => set.left + ' : ' + set.right).join(' · ');
-        row.append(sets);
-      }
+      row.textContent = formatMatch(record);
       if (record.corrections?.length) {
         const details = document.createElement('details');
         const summary = document.createElement('summary');
@@ -69,7 +74,7 @@ export function createMatchHistory() {
       }
       list.append(row);
     }
-    for (const button of [download, excel, email]) button.disabled = records.size === 0;
+    download.disabled = records.size === 0;
   }
 
   function sync() {
@@ -109,60 +114,20 @@ export function createMatchHistory() {
     void sync();
   });
   window.addEventListener('online', sync);
-  function exportRows() {
-    const rows = [[t('Dátum', 'Date'), t('Hráč vľavo', 'Left player'), t('Hráč vpravo', 'Right player'), t('Sety vľavo', 'Left sets'), t('Sety vpravo', 'Right sets'), t('Body vľavo', 'Left points'), t('Body vpravo', 'Right points'), t('Víťaz', 'Winner'), t('Víťazné sety', 'Sets to win'), t('Priebeh setov', 'Set scores'), t('Ručné opravy', 'Manual adjustments')]];
-    for (const record of sorted()) {
-      rows.push([record.date, ...record.players, record.leftSets, record.rightSets, record.left, record.right,
-        record.players[record.leftSets > record.rightSets ? 0 : 1], record.targetSets ?? '',
-        (record.completedSets || []).map(set => set.left + ':' + set.right).join(' / '),
-        (record.corrections || []).map(correctionText).join("\n")]);
-    }
-    return rows;
-  }
-
-  function downloadFile(file) {
+  download.addEventListener('click', () => {
+    const lines = sorted().map(formatMatch);
+    if (!lines.length) return;
+    const file = new Blob([lines.join('\r\n') + '\r\n'], { type: 'text/plain;charset=utf-8' });
     const url = URL.createObjectURL(file);
     const link = document.createElement('a');
     link.href = url;
-    link.download = file.name;
+    link.download = 'vysledky-stolny-tenis.txt';
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-  }
-
-  function datedExport() {
-    const date = new Intl.DateTimeFormat('sk-SK', {
-      year: 'numeric', month: '2-digit', day: '2-digit',
-    }).format(new Date());
-    const filename = 'zapasy-stolny-tenis-' + date.replace(/[^0-9]+/g, '-').replace(/-$/, '') + '.xlsx';
-    return { file: createWorkbook(exportRows(), filename), subject: 'Zapasy Stilny Tenis ' + date };
-  }
-
-  excel.addEventListener('click', () => downloadFile(datedExport().file));
-  email.addEventListener('click', async () => {
-    const { file, subject } = datedExport();
-    const share = { files: [file], title: subject };
-    try {
-      if (navigator.canShare?.(share)) {
-        await navigator.share(share);
-        return;
-      }
-    } catch (error) {
-      if (error.name === 'AbortError') return;
-    }
-    downloadFile(await createEmail(file, subject));
-    emailStatus.hidden = false;
-    emailStatus.textContent = t('Otvor stiahnutý e-mailový súbor v poštovej aplikácii, vyplň adresáta a odošli. V Gmaile cez web použi Stiahnuť Excel a súbor prilož k správe.', 'Open the downloaded draft in your mail app and add the recipient. In Gmail on the web, download the Excel file and attach it to a new message.');
-  });
-  download.addEventListener('click', () => {
-    const csv = exportRows().map(row => row.map(value => {
-      const text = String(value).replace(/^[\s\uFEFF]*[=+@-]/, match => "'" + match);
-      return '"' + text.replaceAll('"', '""') + '"';
-    }).join(',')).join('\r\n');
-    downloadFile(new File(['\uFEFF', csv], 'vysledky-stolny-tenis.csv', { type: 'text/csv;charset=utf-8' }));
   });
 
   return {
-    refresh() { emailStatus.hidden = true; render(); },
+    refresh: render,
     async save(result) {
       records.set(result.id, { ...result, pending: true });
       store();

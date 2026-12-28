@@ -1,5 +1,5 @@
-const cacheName = 'stolny-tenis-v22';
-const files = ['./', './index.html', './style.css', './app.js', './score.js', './matches.js', './workbook.js', './language.js',
+const cacheName = 'stolny-tenis-v40';
+const files = ['./', './index.html', './style.css', './app.js', './score.js', './matches.js', './language.js',
   './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', event => {

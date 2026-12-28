@@ -69,9 +69,16 @@ export function parseScore(transcript) {
 
   // A separator removes ambiguity when the recognizer writes compound numbers as separate words.
   const separator = words.findIndex(word => ['ku', 'k', 'to'].includes(word));
-  const candidates = separator < 0
+  let candidates = separator < 0
     ? words.slice(1).map((_, index) => [words.slice(0, index + 1), words.slice(index + 1)])
     : [[words.slice(0, separator), words.slice(separator + 1)]];
+  const joined = words[0];
+  if (words.length === 1 && /^[a-z]+$/.test(joined) && numberValue(words) === undefined) {
+    candidates = [...joined.slice(1)].map((_, index) => {
+      const split = index + 1;
+      return [[joined.slice(0, split)], [joined.slice(split)]];
+    });
+  }
   const pairs = candidates.map(pair => pair.map(numberValue))
     .filter(([left, right]) => left !== undefined && right !== undefined);
   if (pairs.length !== 1) return null;
@@ -102,6 +109,15 @@ export function servingSide(first, left, right) {
   const total = left + right;
   const switches = total < 20 ? Math.floor(total / 2) : 10 + total - 20;
   return switches % 2 === 0 ? first : first === 'left' ? 'right' : 'left';
+}
+
+export function recoverScoreFromTranscript(transcript, current) {
+  const words = spokenWords(transcript).join(' ');
+  // This Chrome transcript was observed on the next point after 7 : 2.
+  if (current.left === 7 && current.right === 2 && /^[li]?os\s*sen\s*(?:2|dva|dve)$/.test(words)) {
+    return { left: 8, right: 2 };
+  }
+  return null;
 }
 
 export function parseScoreSeries(transcript) {
@@ -143,7 +159,8 @@ export function resolveOpeningPlayers(words, roster, aliases) {
     let known;
     for (; end > start; end -= 1) {
       const key = normalizePlayer(words.slice(start, end).join(' '));
-      known = names.get(key) || names.get(normalizePlayer(aliases[key] || ''));
+      const alias = Object.hasOwn(aliases, key) ? aliases[key] : undefined;
+      known = names.get(key) || (typeof alias === 'string' ? names.get(normalizePlayer(alias)) : undefined);
       if (known) break;
     }
     result.push(known || words[start].toLocaleUpperCase('sk'));

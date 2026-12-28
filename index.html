@@ -65,15 +65,6 @@
       </div>
     </form>
   </dialog>
-  <dialog id="new-match">
-    <form method="dialog">
-      <h2 data-en="Start a new match?">Začať nový zápas?</h2>
-      <div class="actions">
-        <button value="cancel" autofocus data-en="Cancel">Zrušiť</button>
-        <button value="reset" data-en="Reset score">Vynulovať skóre</button>
-      </div>
-    </form>
-  </dialog>
   <dialog id="players">
     <form method="dialog">
       <h2 data-en="Players">Hráči</h2>
@@ -99,12 +90,9 @@
   <dialog id="match-results">
     <h2 data-en="Results">Výsledky</h2>
     <p id="sync-status" role="status"></p>
-    <p id="email-status" role="status" hidden></p>
     <ul id="match-list"></ul>
     <div class="actions">
-      <button id="export-excel" data-en="Download Excel">Stiahnuť Excel</button>
-      <button id="email-results" data-en="Send by email">Odoslať e-mailom</button>
-      <button id="export-results" data-en="Download CSV">Stiahnuť CSV</button>
+      <button id="export-results" data-en="Download text file">Stiahnuť textový súbor</button>
       <form method="dialog"><button data-en="Close">Zavrieť</button></form>
     </div>
   </dialog>

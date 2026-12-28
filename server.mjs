@@ -13,7 +13,6 @@ const assets = new Map([
   ['/style.css', ['style.css', 'text/css']], ['/app.js', ['app.js', 'text/javascript']],
   ['/score.js', ['score.js', 'text/javascript']], ['/matches.js', ['matches.js', 'text/javascript']],
   ['/language.js', ['language.js', 'text/javascript']],
-  ['/workbook.js', ['workbook.js', 'text/javascript']],
   ['/sw.js', ['sw.js', 'text/javascript']], ['/manifest.webmanifest', ['manifest.webmanifest', 'application/manifest+json']],
   ['/icon-192.png', ['icon-192.png', 'image/png']], ['/icon-512.png', ['icon-512.png', 'image/png']],
 ]);

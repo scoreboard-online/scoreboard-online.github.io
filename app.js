@@ -1,5 +1,5 @@
 import { language, setLanguage, t, translatePage } from './language.js';
-import { emptyScore, MAX_SCORE, normalizePlayer, openingNameWords, parsePlayers, parseScoreSeries, parseSingleScore, resolveOpeningPlayers, servingSide, setWinner } from './score.js';
+import { emptyScore, MAX_SCORE, normalizePlayer, openingNameWords, parsePlayers, parseScoreSeries, parseSingleScore, recoverScoreFromTranscript, resolveOpeningPlayers, servingSide, setWinner } from './score.js';
 
 import { createMatchHistory } from './matches.js';
 
@@ -33,6 +33,7 @@ const scorePrompt = () => t('Povedz „jedna nula“.', 'Say “one zero”.');
 const defaultPlayerName = index => t('HRÁČ ', 'PLAYER ') + (index + 1);
 const labelFor = tile => t(tile.dataset.label, tile.dataset.labelEn);
 let changeSpeechLanguage = () => {};
+let onSetCompleted = () => {};
 for (const button of document.querySelectorAll('[data-language]')) {
   button.addEventListener('click', () => {
     if (language === button.dataset.language) return;
@@ -53,7 +54,6 @@ const status = document.querySelector('#status');
 const undo = document.querySelector('#undo');
 const editor = document.querySelector('#editor');
 const number = document.querySelector('#number');
-const newMatch = document.querySelector('#new-match');
 const playersDialog = document.querySelector('#players');
 const leftName = document.querySelector('#left-name');
 const rightName = document.querySelector('#right-name');
@@ -81,7 +81,6 @@ let completedSets = [];
 let finished = null;
 let finishTimer;
 let pendingPoint;
-let livePoints;
 const winnerDuration = 30_000;
 let openingNames = [];
 let captureOpeningNames = true;
@@ -108,16 +107,23 @@ try {
   // The board still works when storage is disabled.
 }
 
+function needsOpeningNames() {
+  return players.some(name => !name) && Object.values(score).every(value => value === 0);
+}
+
+captureOpeningNames = needsOpeningNames();
+
 function render() {
   for (const tile of tiles) {
     const key = tile.dataset.score;
-    const value = livePoints?.[key] ?? score[key];
+    const value = score[key];
     tile.textContent = value;
     const manual = corrected[key] === true;
     tile.setAttribute('aria-label', labelFor(tile) + ', ' + value
       + (manual ? t(', ručne opravené', ', manually adjusted') : '') + (tile.matches('button') ? t('. Upraviť', '. Edit') : ''));
     tile.classList.toggle('corrected', manual);
     tile.dataset.digits = String(value).length;
+    if (key.endsWith('Sets')) tile.dataset.won = String(value > 0);
   }
   leftName.textContent = players[0] || defaultPlayerName(0);
   rightName.textContent = players[1] || defaultPlayerName(1);
@@ -165,7 +171,9 @@ function advanceSet() {
   if (!winner) return;
   completedSets = [...completedSets, { left: score.left, right: score.right }];
   score = { ...score, [winner + 'Sets']: score[winner + 'Sets'] + 1 };
-  if (freezeIfWon()) return;
+  const matchWon = freezeIfWon();
+  onSetCompleted(completedSets.length, matchWon);
+  if (matchWon) return;
   score = { ...score, left: 0, right: 0 };
   corrected = { left: false, right: false };
   firstServer = firstServer === 'left' ? 'right' : 'left';
@@ -174,7 +182,6 @@ function advanceSet() {
 function update(values) {
   if (finished) return;
   pendingPoint = undefined;
-  livePoints = undefined;
   const updatePoints = 'left' in values && 'right' in values;
   if (Object.entries(values).every(([key, value]) => score[key] === value)
       && !(updatePoints && (corrected.left || corrected.right))) return;
@@ -197,7 +204,6 @@ function update(values) {
 for (const button of document.querySelectorAll('[data-step]')) {
   button.addEventListener('click', () => {
     if (finished) return;
-    livePoints = undefined;
     pendingPoint = undefined;
     const { side, step } = button.dataset;
     const before = score[side];
@@ -237,6 +243,9 @@ undo.addEventListener('click', () => {
   const previous = history.pop();
   if (matchId !== previous.matchId) corrections = previous.corrections;
   ({ score, players, matchId, corrected, firstServer, completedSets, finished } = previous);
+  openingNames = [];
+  captureOpeningNames = needsOpeningNames();
+  status.textContent = captureOpeningNames ? namesPrompt() : scorePrompt();
   scheduleFinish();
   if (previous.correction) {
     const { before, after } = previous.correction;
@@ -246,25 +255,23 @@ undo.addEventListener('click', () => {
   }
   save();
 });
-document.querySelector('#reset').addEventListener('click', () => {
+document.querySelector('#reset').addEventListener('click', async () => {
   if (finished && !finished.saved) {
-    status.textContent = t('Po zobrazení víťaza sa výsledok automaticky uloží.', 'The result will be saved after the winner announcement.');
-    return;
+    await saveFinished();
+    if (!finished?.saved) return;
   }
-  newMatch.returnValue = '';
-  newMatch.showModal();
-});
-newMatch.addEventListener('close', () => {
-  if (newMatch.returnValue === 'reset') resetBoard();
+  resetBoard({ allowUndo: !finished });
+  changeSpeechLanguage();
 });
 
-function resetBoard() {
+function resetBoard({ allowUndo = false } = {}) {
+  const hasProgress = Object.values(score).some(value => value > 0) || players.some(Boolean);
+  if (!allowUndo) history.length = 0;
+  else if (hasProgress) snapshot();
   openingNames = [];
   captureOpeningNames = true;
   status.textContent = namesPrompt();
-  history.length = 0;
   clearTimeout(finishTimer);
-  livePoints = undefined;
   pendingPoint = undefined;
   finished = null;
   completedSets = [];
@@ -309,6 +316,9 @@ for (const button of [leftName, rightName]) {
     [playerLeft.value, playerRight.value] = players;
     playersDialog.returnValue = '';
     playersDialog.showModal();
+    const field = button === leftName ? playerLeft : playerRight;
+    field.focus();
+    field.setSelectionRange(field.value.length, field.value.length);
   });
 }
 playersDialog.addEventListener('close', () => {
@@ -324,20 +334,27 @@ function scheduleFinish() {
   finishTimer = setTimeout(saveFinished, Math.max(0, finished.hideAt - Date.now()));
 }
 
-async function saveFinished() {
-  if (!finished || finished.saved || finished.saving) return;
-  finished.saving = true;
+let finishSave;
+function saveFinished() {
+  if (!finished || finished.saved) return;
+  if (finishSave) return finishSave;
+  const match = finished;
+  match.saving = true;
   render();
-  try {
-    await matchHistory.save(finished.result);
-    finished.saved = true;
-    status.textContent = t('Výsledok je uložený.', 'Result saved.');
-  } catch {
-    status.textContent = t('Uloženie sa nepodarilo. Skús tlačidlo Uložiť zápas.', 'Could not save the result. Try Save match.');
-  } finally {
-    delete finished.saving;
-    save();
-  }
+  finishSave = (async () => {
+    try {
+      await matchHistory.save(match.result);
+      match.saved = true;
+      status.textContent = t('Výsledok je uložený.', 'Result saved.');
+    } catch {
+      status.textContent = t('Uloženie sa nepodarilo. Skús tlačidlo Uložiť zápas.', 'Could not save the result. Try Save match.');
+    } finally {
+      delete match.saving;
+      finishSave = undefined;
+      save();
+    }
+  })();
+  return finishSave;
 }
 
 const finishDialog = document.querySelector('#finish-match');
@@ -404,7 +421,207 @@ if (!SpeechRecognition || !window.isSecureContext) {
   recognition.maxAlternatives = 5;
   let listening = false;
   let restarting;
+  let discardingScoreSession = false;
+  let listenAfter = 0;
   let retryCount = 0;
+  let announceStart = false;
+  let microphoneCue = false;
+  let flushTimer;
+  let audioContext;
+  let audioIdleTimer;
+  const activeCues = new Set();
+  let openingCandidate;
+  let openingTimer;
+  let acceptedOpeningIndex;
+
+  function primeAudio() {
+    try {
+      const Context = window.AudioContext || window.webkitAudioContext;
+      if (!Context) return;
+      audioContext ||= new Context();
+      void audioContext.resume().catch(() => {});
+    } catch {
+      // The visual prompts remain available.
+    }
+  }
+
+  function closeAudio() {
+    clearTimeout(audioIdleTimer);
+    for (const oscillator of activeCues) oscillator.disconnect();
+    activeCues.clear();
+    const context = audioContext;
+    audioContext = undefined;
+    if (context && context.state !== 'closed') void context.close().catch(() => {});
+  }
+
+  function flushAfterPause() {
+    if (!listening) return;
+    clearTimeout(flushTimer);
+    flushTimer = setTimeout(() => {
+      try {
+        recognition.stop();
+      } catch {
+        // The current recognition session may already have ended.
+      }
+    }, 850);
+  }
+
+  async function playCue(frequency, delay = 0) {
+    if (!audioContext) primeAudio();
+    const context = audioContext;
+    if (!context) return;
+    try {
+      if (context.state === 'suspended') await context.resume();
+      if (audioContext !== context || context.state !== 'running') return;
+      clearTimeout(audioIdleTimer);
+      const start = context.currentTime + delay;
+      const oscillator = context.createOscillator();
+      const level = context.createGain();
+      oscillator.frequency.value = frequency;
+      level.gain.setValueAtTime(0.001, start);
+      level.gain.exponentialRampToValueAtTime(0.13, start + 0.018);
+      level.gain.exponentialRampToValueAtTime(0.001, start + 0.13);
+      oscillator.connect(level).connect(context.destination);
+      activeCues.add(oscillator);
+      oscillator.onended = () => {
+        oscillator.disconnect();
+        level.disconnect();
+        activeCues.delete(oscillator);
+      };
+      oscillator.start(start);
+      oscillator.stop(start + 0.14);
+      audioIdleTimer = setTimeout(() => {
+        if (audioContext === context && activeCues.size === 0) void context.suspend().catch(() => {});
+      }, (delay + 0.24) * 1000);
+    } catch {
+      // A sound failure must not stop recognition or score updates.
+    }
+  }
+
+  onSetCompleted = (number, matchWon) => {
+    if (number === 1) {
+      listenAfter = Date.now() + 210;
+      void playCue(430, 0.035);
+    }
+    pendingPoint = undefined;
+    clearScoreCandidate();
+    partialScores.clear();
+    if (!matchWon) queueMicrotask(restartScoreListening);
+  };
+
+  function clearOpeningCandidate() {
+    clearTimeout(openingTimer);
+    openingCandidate = undefined;
+  }
+
+  function acceptSpokenPlayers(names) {
+    const pair = names.map(name => name.trim());
+    if (pair.length !== 2 || pair[0] === pair[1]) return false;
+    clearOpeningCandidate();
+    setPlayers(pair);
+    playCue(380);
+    playCue(490, 0.24);
+    return true;
+  }
+
+  function trackOpeningCandidate(names, index) {
+    if (names.length !== 2 || names[0] === names[1]) return;
+    const same = openingCandidate?.index === index && names.every((name, i) => name === openingCandidate.names[i]);
+    if (same) return;
+    clearOpeningCandidate();
+    openingCandidate = { names, index, time: Date.now() };
+    openingTimer = setTimeout(acceptOpeningCandidate, 650);
+  }
+
+  function acceptOpeningCandidate() {
+    if (!listening || finished || !captureOpeningNames || !openingCandidate
+        || Date.now() - openingCandidate.time > 2500 || document.querySelector('dialog[open]')) return;
+    const { names, index } = openingCandidate;
+    if (acceptSpokenPlayers(names)) acceptedOpeningIndex = index;
+  }
+  const partialScores = new Map();
+  let scoreCandidate;
+  let scoreTimer;
+
+  function clearScoreCandidate() {
+    clearTimeout(scoreTimer);
+    scoreCandidate = undefined;
+  }
+
+  function applySpokenScores(series) {
+    let acceptedPoints = false;
+    for (const values of series) {
+      if (finished) break;
+      const isPoints = 'left' in values;
+      const left = isPoints ? values.left : values.leftSets;
+      const right = isPoints ? values.right : values.rightSets;
+      if (isPoints && (left < score.left || right < score.right)) {
+        status.textContent = t(
+          'Zachytené ' + left + ' : ' + right + '. Na ubratie bodu použi dotykovú opravu.',
+          'Heard ' + left + ' : ' + right + '. Use the touch controls to subtract a point.'
+        );
+        continue;
+      }
+      const previousSets = completedSets.length;
+      const previousScore = score;
+      update(values);
+      if (isPoints) {
+        acceptedPoints = true;
+        const changed = score.left !== previousScore.left || score.right !== previousScore.right
+          || completedSets.length !== previousSets;
+        const firstSetEnded = previousSets === 0 && completedSets.length === 1;
+        if (changed && !firstSetEnded) {
+          listenAfter = Date.now() + 210;
+          void playCue(380, 0.035);
+        }
+      }
+      if (completedSets.length !== previousSets) {
+        status.textContent = t('Set skončil ', 'Set finished ') + left + ' : ' + right;
+        break;
+      }
+      status.textContent = (isPoints ? t('Body ', 'Sets ') : t('Sety ', 'Sets ')) + left + ' : ' + right;
+    }
+    return acceptedPoints;
+  }
+
+  function restartScoreListening() {
+    if (!listening || finished || discardingScoreSession) return;
+    discardingScoreSession = true;
+    clearTimeout(flushTimer);
+    clearScoreCandidate();
+    partialScores.clear();
+    pendingPoint = undefined;
+    recognition.abort();
+  }
+
+  function acceptScoreCandidate(sessionEnded = false) {
+    const candidate = scoreCandidate;
+    clearScoreCandidate();
+    if (!candidate || !listening || finished || captureOpeningNames
+        || document.querySelector('dialog[open]') || candidate.base !== score) return;
+    if (applySpokenScores(candidate.series) && !sessionEnded) restartScoreListening();
+  }
+
+  function trackScoreCandidate(series, index) {
+    const accepted = [];
+    let previous = score;
+    for (const points of series) {
+      if (!('left' in points)) return;
+      const leftGain = points.left - previous.left;
+      const rightGain = points.right - previous.right;
+      if (leftGain < 0 || rightGain < 0 || leftGain + rightGain > 1) return;
+      if (leftGain + rightGain === 1) accepted.push(points);
+      previous = points;
+    }
+    if (!accepted.length) return;
+    const signature = JSON.stringify(accepted);
+    if (scoreCandidate?.index === index && scoreCandidate.signature === signature && scoreCandidate.base === score) return;
+    clearScoreCandidate();
+    scoreCandidate = { base: score, index, series: accepted, signature };
+    partialScores.set(index, { points: accepted.at(-1), time: Date.now() });
+    scoreTimer = setTimeout(acceptScoreCandidate, 550);
+  }
+
   let wakeLock;
 
   async function keepScreenOn() {
@@ -428,11 +645,16 @@ if (!SpeechRecognition || !window.isSecureContext) {
     listening = active;
     voice.setAttribute('aria-pressed', String(active));
     voice.textContent = active ? t('Vypnúť mikrofón', 'Turn off microphone') : t('Zapnúť mikrofón', 'Turn on microphone');
-    if (!active && wakeLock) void wakeLock.release();
+    if (!active) {
+      clearTimeout(flushTimer);
+      closeAudio();
+      if (wakeLock) void wakeLock.release();
+    }
   }
 
   function start() {
     try {
+      discardingScoreSession = false;
       recognition.start();
     } catch {
       showVoiceState(false);
@@ -440,20 +662,45 @@ if (!SpeechRecognition || !window.isSecureContext) {
     }
   }
 
+  const voiceChannel = typeof window.BroadcastChannel === 'function'
+    ? new window.BroadcastChannel('scoreboard-voice-owner') : null;
+
+  function stopListening(message) {
+    showVoiceState(false);
+    clearOpeningCandidate();
+    clearScoreCandidate();
+    microphoneCue = false;
+    clearTimeout(restarting);
+    restarting = undefined;
+    recognition.abort();
+    render();
+    status.textContent = message;
+  }
+
+  if (voiceChannel) {
+    voiceChannel.onmessage = event => {
+      if (event.data === 'take-microphone' && listening) {
+        stopListening(t('Mikrofón je zapnutý v inej karte tabule.', 'The microphone is on in another scoreboard tab.'));
+      }
+    };
+  }
+
   voice.addEventListener('click', () => {
     if (listening) {
-      showVoiceState(false);
-      clearTimeout(restarting);
-      restarting = undefined;
-      recognition.abort();
-      livePoints = undefined;
-      render();
-      status.textContent = t('Mikrofón je vypnutý.', 'Microphone is off.');
+      stopListening(t('Mikrofón je vypnutý.', 'Microphone is off.'));
     } else {
+      voiceChannel?.postMessage('take-microphone');
+      primeAudio();
+      clearOpeningCandidate();
+      acceptedOpeningIndex = undefined;
+      microphoneCue = true;
       showVoiceState(true);
       retryCount = 0;
+      listenAfter = 0;
+      announceStart = true;
+      partialScores.clear();
       openingNames = [];
-      captureOpeningNames = true;
+      captureOpeningNames = needsOpeningNames();
       pendingPoint = undefined;
       status.textContent = t('Pripájam mikrofón…', 'Connecting to microphone…');
       start();
@@ -462,6 +709,11 @@ if (!SpeechRecognition || !window.isSecureContext) {
   });
   changeSpeechLanguage = () => {
     recognition.lang = t('sk-SK', 'en-GB');
+    clearOpeningCandidate();
+    clearScoreCandidate();
+    acceptedOpeningIndex = undefined;
+    announceStart = true;
+    partialScores.clear();
     pendingPoint = undefined;
     showVoiceState(listening);
     if (listening) {
@@ -477,56 +729,92 @@ if (!SpeechRecognition || !window.isSecureContext) {
     }
   };
   recognition.onstart = () => {
-    if (listening) status.textContent = captureOpeningNames
-      ? namesPrompt()
-      : scorePrompt();
+    if (listening && microphoneCue) {
+      microphoneCue = false;
+      playCue(300);
+    }
+    if (listening && (announceStart || retryCount)) {
+      status.textContent = captureOpeningNames ? namesPrompt() : scorePrompt();
+      announceStart = false;
+    }
+  };
+  recognition.onsoundstart = () => {
+    clearTimeout(flushTimer);
+    if (listening && captureOpeningNames) {
+      status.textContent = t('Počujem zvuk. Čakám na mená.', 'Sound detected. Waiting for player names.');
+    }
   };
   recognition.onresult = event => {
-    if (!listening || finished || document.querySelector('dialog[open]')) return;
-    livePoints = undefined;
+    if (!listening || finished || discardingScoreSession || document.querySelector('dialog[open]')) return;
+    let renewListening = false;
     for (let index = event.resultIndex; index < event.results.length; index += 1) {
       const result = event.results[index];
-      const transcript = result[0].transcript.trim();
+      const transcript = result[0]?.transcript?.trim() || '';
+      if (!transcript) continue;
       if (!result.isFinal) {
-        if (captureOpeningNames || pendingPoint || !/\s|[:/–-]/.test(transcript)) continue;
-        const series = parseScoreSeries(transcript);
-        let previous = livePoints || score;
-        for (const points of series) {
-          if (!('left' in points)) break;
-          const leftGain = points.left - previous.left;
-          const rightGain = points.right - previous.right;
-          if (leftGain < 0 || rightGain < 0 || leftGain + rightGain > 1) break;
-          livePoints = points;
-          previous = points;
-        }
-        continue;
-      }
-      retryCount = 0;
-      if (captureOpeningNames) {
-        openingNames.push(...openingNameWords(transcript));
-        const names = resolveOpeningPlayers(openingNames, roster, aliases);
-        if (names.length < 2) {
-          status.textContent = openingNames.length
-            ? t('Povedz meno druhého hráča.', 'Say the second player’s name.')
-            : namesPrompt();
+        if (captureOpeningNames) {
+          const names = resolveOpeningPlayers([...openingNames, ...openingNameWords(transcript)], roster, aliases);
+          trackOpeningCandidate(names, index);
+          status.textContent = t('Zachytené mená: ', 'Names heard: ') + transcript;
           continue;
         }
-        openingNames = [];
-        setPlayers(names);
+        if (pendingPoint || !/\s|[:/–-]/.test(transcript)) continue;
+        const series = parseScoreSeries(transcript);
+        if (series.length) trackScoreCandidate(series, index);
         continue;
+      }
+      clearTimeout(flushTimer);
+      retryCount = 0;
+      const partial = partialScores.get(index);
+      partialScores.delete(index);
+      if (captureOpeningNames) {
+        const previousCandidate = openingCandidate;
+        const previousWords = openingNames.slice();
+        openingNames.push(...openingNameWords(transcript));
+        const names = resolveOpeningPlayers(openingNames, roster, aliases);
+        if (acceptSpokenPlayers(names)) continue;
+        const alternatives = Array.from(result).slice(1).map(item =>
+          resolveOpeningPlayers([...previousWords,
+            ...openingNameWords(item.transcript)], roster, aliases));
+        const matched = alternatives.find(pair => pair.length === 2 && pair[0] !== pair[1]);
+        if (matched && acceptSpokenPlayers(matched)) continue;
+        if (previousCandidate?.index === index && Date.now() - previousCandidate.time <= 2500
+            && (names.length === 0 || (names.length === 1 && previousCandidate.names.includes(names[0])))
+            && acceptSpokenPlayers(previousCandidate.names)) continue;
+        clearOpeningCandidate();
+        if (names.length >= 2) openingNames = [];
+        status.textContent = openingNames.length
+          ? t('Povedz meno druhého hráča.', 'Say the second player’s name.')
+          : namesPrompt();
+        continue;
+      }
+      if (acceptedOpeningIndex === index) {
+        acceptedOpeningIndex = undefined;
+        if (!parseScoreSeries(transcript).length) continue;
       }
       const single = parseSingleScore(transcript);
       const now = Date.now();
       if (pendingPoint && now - pendingPoint.time > 4000) pendingPoint = undefined;
-      let scores = pendingPoint && single !== undefined
-        ? [{ left: pendingPoint.value, right: single }]
-        : parseScoreSeries(transcript);
+      let scores = parseScoreSeries(transcript);
+      if (!scores.length && pendingPoint && single !== undefined) {
+        scores = [{ left: pendingPoint.value, right: single }];
+      }
       if (!scores.length) {
         const alternatives = Array.from(result).slice(1)
           .map(item => parseScoreSeries(item.transcript)).filter(items => items.length);
         if (alternatives.length && alternatives.every(items => JSON.stringify(items) === JSON.stringify(alternatives[0]))) {
           [scores] = alternatives;
         }
+      }
+      if (!scores.length && language === 'sk') {
+        const recovered = recoverScoreFromTranscript(transcript, score);
+        if (recovered) scores = [recovered];
+      }
+      if (!scores.length && partial && Date.now() - partial.time <= 1800
+          && (single === partial.points.left || single === partial.points.right)
+          && partial.points.left >= score.left && partial.points.right >= score.right
+          && partial.points.left + partial.points.right === score.left + score.right + 1) {
+        scores = [partial.points];
       }
       if (!scores.length && single !== undefined) {
         pendingPoint = { value: single, time: now };
@@ -535,20 +823,28 @@ if (!SpeechRecognition || !window.isSecureContext) {
       }
       pendingPoint = undefined;
       if (scores.length) {
-        for (const values of scores) update(values);
-        const latest = scores.at(-1);
-        const [left, right] = Object.values(latest);
-        status.textContent = ('leftSets' in latest ? t('Sety ', 'Sets ') : t('Body ', 'Points ')) + left + ' : ' + right;
+        if (scoreCandidate?.index === index) clearScoreCandidate();
+        if (applySpokenScores(scores)) renewListening = true;
       } else {
         const explicit = /^(?:hráči|hraci|mená|mena|players|names)\s*[: ,]+/iu.test(transcript);
         const pair = explicit && parsePlayers(transcript);
         if (pair) setPlayers(pair);
-        else status.textContent = t('Zachytené: „' + transcript + '“. Skús povedať „jedna jedna“.',
-          'Heard: “' + transcript + '”. Try saying “one one”.');
+        else {
+          status.textContent = scorePrompt();
+          clearScoreCandidate();
+          partialScores.clear();
+          renewListening = true;
+        }
       }
       if (finished) break;
     }
     render();
+    if (renewListening) restartScoreListening();
+  };
+  recognition.onnomatch = () => {
+    if (!listening || finished || captureOpeningNames) return;
+    status.textContent = scorePrompt();
+    restartScoreListening();
   };
   recognition.onerror = event => {
     if (!listening || event.error === 'no-speech') return;
@@ -571,22 +867,44 @@ if (!SpeechRecognition || !window.isSecureContext) {
       network: speechServiceMessage(),
     }[event.error] || t('Počúvanie sa prerušilo. Zapni mikrofón znova.', 'Listening stopped. Turn the microphone on again.');
   };
+  recognition.onspeechstart = () => clearTimeout(flushTimer);
+  recognition.onsoundend = flushAfterPause;
+  recognition.onspeechend = () => {
+    flushAfterPause();
+    if (scoreCandidate) {
+      clearTimeout(scoreTimer);
+      scoreTimer = setTimeout(acceptScoreCandidate, 180);
+    }
+    if (captureOpeningNames && openingCandidate) {
+      clearTimeout(openingTimer);
+      openingTimer = setTimeout(acceptOpeningCandidate, 300);
+    }
+  };
   recognition.onend = () => {
-    livePoints = undefined;
+    clearTimeout(flushTimer);
+    acceptOpeningCandidate();
+    acceptScoreCandidate(true);
+    clearOpeningCandidate();
+    acceptedOpeningIndex = undefined;
+    partialScores.clear();
     render();
     if (listening) {
+      const delay = Math.max(listenAfter - Date.now(), retryCount ? 250 * retryCount : 35);
       restarting = setTimeout(() => {
         restarting = undefined;
         start();
-      }, retryCount ? 250 * retryCount : 30);
+      }, delay);
     }
   };
   document.addEventListener('visibilitychange', keepScreenOn);
+  window.addEventListener('pagehide', () => {
+    if (listening) stopListening(t('Mikrofón je vypnutý.', 'Microphone is off.'));
+  });
 }
 
 translatePage();
 if (voice.disabled) showUnavailable();
-else status.textContent = namesPrompt();
+else status.textContent = captureOpeningNames ? namesPrompt() : scorePrompt();
 if (launch.searchParams.has('novy-zapas') || launchLanguage || rosterImport.has('hraci')) {
   const cleanStart = launch.searchParams.has('novy-zapas');
   launch.searchParams.delete('novy-zapas');
