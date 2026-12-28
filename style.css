@@ -118,15 +118,6 @@ main { grid-template-rows: auto minmax(0, 1fr) auto; }
 .languages { display: flex; gap: .3rem; }
 .languages button { display: grid; place-items: center; min-width: 44px; padding: 0 .4rem; font-size: 1.25rem; }
 .languages button[aria-pressed="true"] { border-color: #a7ff00; }
-.flag-england {
-  width: 23px;
-  height: 15px;
-  border-radius: 2px;
-  background: linear-gradient(90deg, transparent 41%, #ce1126 41% 59%, transparent 59%),
-    linear-gradient(transparent 37%, #ce1126 37% 63%, transparent 63%), #fff;
-}
-
-
 @media (orientation: landscape) and (max-width: 1050px) {
   footer { gap: .25rem; font-size: .82rem; }
   footer button { padding-inline: .5rem; }
