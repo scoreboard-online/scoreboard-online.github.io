@@ -120,8 +120,7 @@ export function parseScoreSeries(transcript) {
   return paths.length === 1 ? paths[0] : [];
 }
 
-export function parseSinglePlayer(transcript) {
-  const name = transcript.trim().replace(/[.,!?;:]+$/, '');
-  if (!/^\p{L}[\p{L}\p{M}'’-]{0,39}$/u.test(name) || parseScore(name + ' ' + name)) return null;
-  return name;
+export function openingNameWords(transcript) {
+  return (transcript.match(/\p{L}[\p{L}\p{M}'’-]*/gu) || [])
+    .filter(word => !/^(?:a|and|proti|versus|vs)$/iu.test(word) && word.length <= 40);
 }

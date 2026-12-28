@@ -1,5 +1,5 @@
 import { language, setLanguage, t, translatePage } from './language.js';
-import { emptyScore, MAX_SCORE, parsePlayers, parseSinglePlayer, parseScoreSeries, servingSide, setWinner } from './score.js';
+import { emptyScore, MAX_SCORE, openingNameWords, parsePlayers, parseScoreSeries, servingSide, setWinner } from './score.js';
 
 import { createMatchHistory } from './matches.js';
 
@@ -54,7 +54,7 @@ let finished = null;
 let finishTimer;
 let previewPoints;
 const winnerDuration = 30_000;
-let pendingPlayer;
+let openingNames = [];
 let captureOpeningNames = true;
 
 try {
@@ -228,7 +228,7 @@ newMatch.addEventListener('close', () => {
 });
 
 function resetBoard() {
-  pendingPlayer = undefined;
+  openingNames = [];
   captureOpeningNames = true;
   history.length = 0;
   clearTimeout(finishTimer);
@@ -261,7 +261,7 @@ function setPlayers(pair) {
     status.textContent = t('Zadaj dve rôzne mená hráčov.', 'Enter two different player names.');
     return;
   }
-  pendingPlayer = undefined;
+  openingNames = [];
   captureOpeningNames = false;
   if (pair.every((name, index) => name === players[index])) return;
   snapshot();
@@ -415,8 +415,8 @@ if (!SpeechRecognition || !window.isSecureContext) {
       status.textContent = t('Mikrofón je vypnutý.', 'Microphone is off.');
     } else {
       showVoiceState(true);
-      pendingPlayer = undefined;
-      captureOpeningNames = Object.values(score).every(value => value === 0);
+      openingNames = [];
+      captureOpeningNames = true;
       status.textContent = t('Pripájam mikrofón…', 'Connecting to microphone…');
       start();
       void keepScreenOn();
@@ -438,7 +438,9 @@ if (!SpeechRecognition || !window.isSecureContext) {
     }
   };
   recognition.onstart = () => {
-    if (listening) status.textContent = t('Počúvam · napríklad „sedem päť“ alebo „sety dva jeden“.', 'Listening · say “seven five” or “sets two one”.');
+    if (listening) status.textContent = captureOpeningNames
+      ? t('Počúvam. Povedz mená oboch hráčov.', 'Listening. Say both player names.')
+      : t('Počúvam. Povedz stav, napríklad „sedem päť“.', 'Listening. Say the score, for example “seven five”.');
   };
   recognition.onresult = event => {
     if (!listening || finished || document.querySelector('dialog[open]')) return;
@@ -446,6 +448,20 @@ if (!SpeechRecognition || !window.isSecureContext) {
     for (let index = event.resultIndex; index < event.results.length; index += 1) {
       const result = event.results[index];
       const transcript = result[0].transcript.trim();
+      if (captureOpeningNames) {
+        if (!result.isFinal) continue;
+        openingNames.push(...openingNameWords(transcript));
+        if (openingNames.length < 2) {
+          status.textContent = openingNames.length
+            ? t('Povedz meno druhého hráča.', 'Say the second player’s name.')
+            : t('Povedz mená oboch hráčov.', 'Say both player names.');
+          continue;
+        }
+        const names = openingNames.slice(0, 2).map(name => name.toLocaleUpperCase('sk'));
+        openingNames = [];
+        setPlayers(names);
+        continue;
+      }
       let scores = parseScoreSeries(transcript);
       if (!scores.length && result.isFinal && /(?:\d|\bnula\b|\bjedna\b|\bjeden\b|\bone\b|\bzero\b)/iu.test(transcript)) {
         const alternatives = Array.from(result).slice(1)
@@ -458,31 +474,17 @@ if (!SpeechRecognition || !window.isSecureContext) {
         const latest = scores.at(-1);
         if (latest && 'left' in latest) previewPoints = latest;
       } else if (scores.length) {
-        pendingPlayer = undefined;
+        openingNames = [];
         for (const values of scores) update(values);
         const latest = scores.at(-1);
         const [left, right] = Object.values(latest);
         status.textContent = ('leftSets' in latest ? t('Sety ', 'Sets ') : t('Body ', 'Points ')) + left + ' : ' + right;
       } else {
-        const beforeMatch = captureOpeningNames && Object.values(score).every(value => value === 0);
         const explicit = /^(?:hráči|hraci|mená|mena|players|names)\s*[: ,]+/iu.test(transcript);
-        const pair = (explicit || beforeMatch) && parsePlayers(transcript);
-        const single = beforeMatch && parseSinglePlayer(transcript);
-        if (pair) {
-          setPlayers(pair);
-        } else if (single) {
-          const now = Date.now();
-          if (pendingPlayer && now - pendingPlayer.time <= 4000) {
-            setPlayers(parsePlayers(pendingPlayer.name + ', ' + single));
-          } else {
-            pendingPlayer = { name: single, time: now };
-            status.textContent = t('Povedz meno druhého hráča.', 'Say the second player’s name.');
-          }
-        } else {
-          pendingPlayer = undefined;
-          status.textContent = t('Zachytené: „' + transcript + '“. Skús povedať „jedna jedna“.',
-            'Heard: “' + transcript + '”. Try saying “one one”.');
-        }
+        const pair = explicit && parsePlayers(transcript);
+        if (pair) setPlayers(pair);
+        else status.textContent = t('Zachytené: „' + transcript + '“. Skús povedať „jedna jedna“.',
+          'Heard: “' + transcript + '”. Try saying “one one”.');
       }
       if (finished) break;
     }

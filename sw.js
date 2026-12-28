@@ -1,4 +1,4 @@
-const cacheName = 'stolny-tenis-v14';
+const cacheName = 'stolny-tenis-v15';
 const files = ['./', './index.html', './style.css', './app.js', './score.js', './matches.js', './workbook.js', './language.js',
   './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
