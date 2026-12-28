@@ -48,9 +48,17 @@ function numberValue(words) {
   return numbers.get(words.join('')) ?? englishNumbers.get(words.join(''));
 }
 
+function spokenWords(transcript) {
+  return transcript.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[.,!?–—:/;−-]+/g, ' ').trim().split(/\s+/);
+}
+
+export function parseSingleScore(transcript) {
+  return numberValue(spokenWords(transcript));
+}
+
 export function parseScore(transcript) {
-  const normalized = transcript.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-  const words = normalized.replace(/[.,!?–—:/;−-]+/g, ' ').trim().split(/\s+/);
+  const words = spokenWords(transcript);
   const sets = ['sety', 'sets'].includes(words[0]);
   if (sets || words[0] === 'stav' || words[0] === 'skore' || words[0] === 'score') words.shift();
 

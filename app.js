@@ -1,5 +1,5 @@
 import { language, setLanguage, t, translatePage } from './language.js';
-import { emptyScore, MAX_SCORE, openingNameWords, parsePlayers, parseScoreSeries, servingSide, setWinner } from './score.js';
+import { emptyScore, MAX_SCORE, openingNameWords, parsePlayers, parseScoreSeries, parseSingleScore, servingSide, setWinner } from './score.js';
 
 import { createMatchHistory } from './matches.js';
 
@@ -53,7 +53,7 @@ let firstServer = 'left';
 let completedSets = [];
 let finished = null;
 let finishTimer;
-let previewPoints;
+let pendingPoint;
 const winnerDuration = 30_000;
 let openingNames = [];
 let captureOpeningNames = true;
@@ -83,9 +83,9 @@ try {
 function render() {
   for (const tile of tiles) {
     const key = tile.dataset.score;
-    const value = previewPoints?.[key] ?? score[key];
+    const value = score[key];
     tile.textContent = value;
-    const manual = previewPoints?.[key] === undefined && corrected[key] === true;
+    const manual = corrected[key] === true;
     tile.setAttribute('aria-label', labelFor(tile) + ', ' + value
       + (manual ? t(', ručne opravené', ', manually adjusted') : '') + (tile.matches('button') ? t('. Upraviť', '. Edit') : ''));
     tile.classList.toggle('corrected', manual);
@@ -145,7 +145,7 @@ function advanceSet() {
 
 function update(values) {
   if (finished) return;
-  previewPoints = undefined;
+  pendingPoint = undefined;
   const updatePoints = 'left' in values && 'right' in values;
   if (Object.entries(values).every(([key, value]) => score[key] === value)
       && !(updatePoints && (corrected.left || corrected.right))) return;
@@ -168,7 +168,7 @@ function update(values) {
 for (const button of document.querySelectorAll('[data-step]')) {
   button.addEventListener('click', () => {
     if (finished) return;
-    previewPoints = undefined;
+    pendingPoint = undefined;
     const { side, step } = button.dataset;
     const before = score[side];
     const after = before + Number(step);
@@ -202,7 +202,7 @@ editor.addEventListener('close', () => {
 });
 undo.addEventListener('click', () => {
   if (!history.length || finished?.saved || finished?.saving) return;
-  previewPoints = undefined;
+  pendingPoint = undefined;
   clearTimeout(finishTimer);
   const previous = history.pop();
   if (matchId !== previous.matchId) corrections = previous.corrections;
@@ -234,7 +234,7 @@ function resetBoard() {
   status.textContent = namesPrompt();
   history.length = 0;
   clearTimeout(finishTimer);
-  previewPoints = undefined;
+  pendingPoint = undefined;
   finished = null;
   completedSets = [];
   firstServer = 'left';
@@ -248,7 +248,7 @@ function resetBoard() {
 
 format.addEventListener('change', () => {
   targetSets = Number(format.value);
-  if (!finished && freezeIfWon()) previewPoints = undefined;
+  if (!finished) freezeIfWon();
   save();
 });
 serve.addEventListener('click', () => {
@@ -369,7 +369,7 @@ if (!SpeechRecognition || !window.isSecureContext) {
   const recognition = new SpeechRecognition();
   recognition.lang = t('sk-SK', 'en-GB');
   recognition.continuous = true;
-  recognition.interimResults = true;
+  recognition.interimResults = false;
   recognition.maxAlternatives = 5;
   let listening = false;
   let restarting;
@@ -419,6 +419,7 @@ if (!SpeechRecognition || !window.isSecureContext) {
       showVoiceState(true);
       openingNames = [];
       captureOpeningNames = true;
+      pendingPoint = undefined;
       status.textContent = t('Pripájam mikrofón…', 'Connecting to microphone…');
       start();
       void keepScreenOn();
@@ -426,6 +427,7 @@ if (!SpeechRecognition || !window.isSecureContext) {
   });
   changeSpeechLanguage = () => {
     recognition.lang = t('sk-SK', 'en-GB');
+    pendingPoint = undefined;
     showVoiceState(listening);
     if (listening) {
       if (restarting !== undefined) {
@@ -446,12 +448,11 @@ if (!SpeechRecognition || !window.isSecureContext) {
   };
   recognition.onresult = event => {
     if (!listening || finished || document.querySelector('dialog[open]')) return;
-    previewPoints = undefined;
     for (let index = event.resultIndex; index < event.results.length; index += 1) {
       const result = event.results[index];
+      if (!result.isFinal) continue;
       const transcript = result[0].transcript.trim();
       if (captureOpeningNames) {
-        if (!result.isFinal) continue;
         openingNames.push(...openingNameWords(transcript));
         if (openingNames.length < 2) {
           status.textContent = openingNames.length
@@ -464,19 +465,26 @@ if (!SpeechRecognition || !window.isSecureContext) {
         setPlayers(names);
         continue;
       }
-      let scores = parseScoreSeries(transcript);
-      if (!scores.length && result.isFinal && /(?:\d|\bnula\b|\bjedna\b|\bjeden\b|\bone\b|\bzero\b)/iu.test(transcript)) {
+      const single = parseSingleScore(transcript);
+      const now = Date.now();
+      if (pendingPoint && now - pendingPoint.time > 4000) pendingPoint = undefined;
+      let scores = pendingPoint && single !== undefined
+        ? [{ left: pendingPoint.value, right: single }]
+        : parseScoreSeries(transcript);
+      if (!scores.length && single !== undefined) {
+        pendingPoint = { value: single, time: now };
+        status.textContent = t('Povedz druhé číslo skóre.', 'Say the second score number.');
+        continue;
+      }
+      pendingPoint = undefined;
+      if (!scores.length && /(?:\d|\bnula\b|\bjedna\b|\bjeden\b|\bone\b|\bzero\b)/iu.test(transcript)) {
         const alternatives = Array.from(result).slice(1)
           .map(item => parseScoreSeries(item.transcript)).filter(items => items.length);
         if (alternatives.length && alternatives.every(items => JSON.stringify(items) === JSON.stringify(alternatives[0]))) {
           [scores] = alternatives;
         }
       }
-      if (!result.isFinal) {
-        const latest = scores.at(-1);
-        if (latest && 'left' in latest) previewPoints = latest;
-      } else if (scores.length) {
-        openingNames = [];
+      if (scores.length) {
         for (const values of scores) update(values);
         const latest = scores.at(-1);
         const [left, right] = Object.values(latest);
@@ -508,8 +516,6 @@ if (!SpeechRecognition || !window.isSecureContext) {
     }[event.error] || t('Počúvanie sa prerušilo. Zapni mikrofón znova.', 'Listening stopped. Turn the microphone on again.');
   };
   recognition.onend = () => {
-    previewPoints = undefined;
-    render();
     if (listening) {
       restarting = setTimeout(() => {
         restarting = undefined;
