@@ -73,11 +73,11 @@ export function parseScore(transcript) {
 }
 
 export function parsePlayers(transcript) {
-  const spoken = transcript.trim().replace(/[.!?]+$/, '');
+  const spoken = transcript.trim().replace(/^[“„”]+|[“„”.,!?;:]+$/g, '');
   const explicit = /^(?:hráči|hraci|mená|mena|players|names)\s*[: ,]+/iu;
   const hasPrefix = explicit.test(spoken);
   const names = spoken.replace(explicit, '').trim();
-  const separated = names.split(/\s*(?:,|\b(?:proti|versus|vs)\b)\s*/iu);
+  const separated = names.split(/\s*(?:[,;–—]|\b(?:proti|versus|vs)\b)\s*/iu);
   const pair = separated.length === 2 ? separated : names.split(/\s+/);
   if (pair.length !== 2 || (!hasPrefix && parseScore(spoken))) return null;
   if (!pair.every(name => name.length <= 40 && /^\p{L}[\p{L}\p{M}'’ -]*$/u.test(name))) return null;
@@ -118,4 +118,10 @@ export function parseScoreSeries(transcript) {
   }
   collect(0, []);
   return paths.length === 1 ? paths[0] : [];
+}
+
+export function parseSinglePlayer(transcript) {
+  const name = transcript.trim().replace(/[.,!?;:]+$/, '');
+  if (!/^\p{L}[\p{L}\p{M}'’-]{0,39}$/u.test(name) || parseScore(name + ' ' + name)) return null;
+  return name;
 }
