@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#000000">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+  <title>SCOREBOARD Online</title>
+</head>
+<body>
+  <main>
+    <div class="names">
+      <button id="left-name">PLAYER 1</button>
+      <button id="right-name">PLAYER 2</button>
+    </div>
+    <div class="board" aria-label="Skóre zápasu" data-aria-en="Match score" aria-live="polite">
+      <div class="point-tile">
+        <span class="points" data-score="left" data-label="Body vľavo" data-label-en="Left points">0</span>
+        <div class="point-controls">
+          <button type="button" data-side="left" data-step="-1" aria-label="Ubrať bod vľavo" data-aria-en="Subtract left point"></button>
+          <button type="button" data-side="left" data-step="1" aria-label="Pridať bod vľavo" data-aria-en="Add left point"></button>
+        </div>
+      </div>
+      <button class="sets" data-score="leftSets" data-label="Sety vľavo" data-label-en="Left sets">0</button>
+      <button class="sets" data-score="rightSets" data-label="Sety vpravo" data-label-en="Right sets">0</button>
+      <div class="point-tile">
+        <span class="points" data-score="right" data-label="Body vpravo" data-label-en="Right points">0</span>
+        <div class="point-controls">
+          <button type="button" data-side="right" data-step="-1" aria-label="Ubrať bod vpravo" data-aria-en="Subtract right point"></button>
+          <button type="button" data-side="right" data-step="1" aria-label="Pridať bod vpravo" data-aria-en="Add right point"></button>
+        </div>
+      </div>
+      <div id="winner" role="status" hidden><span data-en="WINNER">VYHRAL</span><strong id="winner-name"></strong></div>
+    </div>
+    <p id="rotate" data-en="Rotate the tablet to landscape.">Otoč tablet na šírku.</p>
+    <footer>
+      <button id="voice" aria-pressed="false" data-en="Turn on microphone">Zapnúť mikrofón</button>
+      <span id="status" role="status" data-en="Say “seven five” to set the score.">Povedz napríklad „sedem päť“.</span>
+      <button id="serve" type="button" data-en="Left serves">Podáva vľavo</button>
+      <label id="format-label"><span data-en="Sets to win">Víťazné sety</span>
+        <select id="format"><option>2</option><option>3</option><option>4</option></select>
+      </label>
+      <button id="undo" disabled data-en="Undo">Späť</button>
+      <button id="finish" data-en="Save match">Uložiť zápas</button>
+      <button id="results" data-en="Results">Výsledky</button>
+      <button id="reset" data-en="New match">Nový zápas</button>
+      <div class="languages" role="group" aria-label="Jazyk" data-aria-en="Language">
+        <button type="button" data-language="en" aria-label="English" title="English"><span class="flag-england" aria-hidden="true"></span></button>
+        <button type="button" data-language="sk" aria-label="Slovenčina" title="Slovenčina"><span aria-hidden="true">🇸🇰</span></button>
+      </div>
+    </footer>
+  </main>
+  <dialog id="editor">
+    <form method="dialog">
+      <h2 id="editor-title"></h2>
+      <label for="number" data-en="New value">Nová hodnota</label>
+      <input id="number" type="number" inputmode="numeric" min="0" max="199" step="1" required>
+      <div class="actions">
+        <button value="cancel" formnovalidate data-en="Cancel">Zrušiť</button>
+        <button value="save" data-en="Save">Uložiť</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="new-match">
+    <form method="dialog">
+      <h2 data-en="Start a new match?">Začať nový zápas?</h2>
+      <div class="actions">
+        <button value="cancel" autofocus data-en="Cancel">Zrušiť</button>
+        <button value="reset" data-en="Reset score">Vynulovať skóre</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="players">
+    <form method="dialog">
+      <h2 data-en="Players">Hráči</h2>
+      <label><span data-en="Left player">Meno vľavo</span> <input id="player-left" maxlength="40" required></label>
+      <label><span data-en="Right player">Meno vpravo</span> <input id="player-right" maxlength="40" required></label>
+      <div class="actions">
+        <button value="cancel" formnovalidate data-en="Cancel">Zrušiť</button>
+        <button value="save" data-en="Save">Uložiť</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="finish-match">
+    <form method="dialog">
+      <h2 data-en="Save match result?">Uložiť výsledok zápasu?</h2>
+      <p id="match-summary"></p>
+      <div class="actions">
+        <button value="cancel" autofocus data-en="Cancel">Zrušiť</button>
+        <button value="save" data-en="Save match">Uložiť zápas</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="match-results">
+    <h2 data-en="Results">Výsledky</h2>
+    <p id="sync-status" role="status"></p>
+    <p id="email-status" role="status" hidden></p>
+    <ul id="match-list"></ul>
+    <div class="actions">
+      <button id="export-excel" data-en="Download Excel">Stiahnuť Excel</button>
+      <button id="email-results" data-en="Send by email">Odoslať e-mailom</button>
+      <button id="export-results" data-en="Download CSV">Stiahnuť CSV</button>
+      <form method="dialog"><button data-en="Close">Zavrieť</button></form>
+    </div>
+  </dialog>
+</body>
+</html>

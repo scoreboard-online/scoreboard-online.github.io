@@ -1,0 +1,121 @@
+export const MAX_SCORE = 199;
+export const emptyScore = { left: 0, right: 0, leftSets: 0, rightSets: 0 };
+
+const units = ['nula', 'jeden', 'dva', 'tri', 'styri', 'pat', 'sest', 'sedem', 'osem', 'devat'];
+const teens = ['desat', 'jedenast', 'dvanast', 'trinast', 'strnast', 'patnast', 'sestnast', 'sedemnast', 'osemnast', 'devatnast'];
+const tens = ['dvadsat', 'tridsat', 'styridsat', 'patdesiat', 'sestdesiat', 'sedemdesiat', 'osemdesiat', 'devatdesiat'];
+
+const numbers = new Map([
+  ...units.map((word, value) => [word, value]),
+  ...teens.map((word, index) => [word, index + 10]),
+  ['jedna', 1], ['jedno', 1], ['dve', 2], ['sto', 100],
+  ['nule', 0], ['nuli', 0], ['jednej', 1], ['dvom', 2], ['trom', 3],
+  ['styrom', 4], ['piatim', 5], ['siestim', 6], ['siedmim', 7], ['osmim', 8], ['deviatim', 9],
+]);
+tens.forEach((word, index) => {
+  const base = (index + 2) * 10;
+  numbers.set(word, base);
+  units.slice(1).forEach((unit, offset) => numbers.set(word + unit, base + offset + 1));
+});
+for (const [word, value] of [...numbers]) {
+  if (value > 0 && value < 100) numbers.set('sto' + word, 100 + value);
+}
+
+const englishOnes = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine',
+  'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'];
+const englishNumbers = new Map(englishOnes.map((word, value) => [word, value]));
+englishNumbers.set('love', 0);
+englishNumbers.set('nil', 0);
+['twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'].forEach((word, index) => {
+  const base = (index + 2) * 10;
+  englishNumbers.set(word, base);
+  englishOnes.slice(1, 10).forEach((unit, offset) => englishNumbers.set(word + unit, base + offset + 1));
+});
+englishNumbers.set('onehundred', 100);
+for (const [word, value] of [...englishNumbers]) {
+  if (value > 0 && value < 100) {
+    englishNumbers.set('onehundred' + word, 100 + value);
+    englishNumbers.set('onehundredand' + word, 100 + value);
+  }
+}
+
+function numberValue(words) {
+  const phrase = words.join(' ');
+  if (/^\d{1,3}$/.test(phrase)) {
+    const value = Number(phrase);
+    return value <= MAX_SCORE ? value : undefined;
+  }
+  return numbers.get(words.join('')) ?? englishNumbers.get(words.join(''));
+}
+
+export function parseScore(transcript) {
+  const normalized = transcript.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const words = normalized.replace(/[.,!?–—:/;−-]+/g, ' ').trim().split(/\s+/);
+  const sets = ['sety', 'sets'].includes(words[0]);
+  if (sets || words[0] === 'stav' || words[0] === 'skore' || words[0] === 'score') words.shift();
+
+  // A recognizer can join two spoken digits into one token, e.g. "jedna nula" → "10".
+  if (words.length === 1 && /^\d{2}$/.test(words[0])) {
+    words.splice(0, 1, ...words[0]);
+  }
+
+  // A separator removes ambiguity when the recognizer writes compound numbers as separate words.
+  const separator = words.findIndex(word => ['ku', 'k', 'to'].includes(word));
+  const candidates = separator < 0
+    ? words.slice(1).map((_, index) => [words.slice(0, index + 1), words.slice(index + 1)])
+    : [[words.slice(0, separator), words.slice(separator + 1)]];
+  const pairs = candidates.map(pair => pair.map(numberValue))
+    .filter(([left, right]) => left !== undefined && right !== undefined);
+  if (pairs.length !== 1) return null;
+
+  const [[left, right]] = pairs;
+  return sets ? { leftSets: left, rightSets: right } : { left, right };
+}
+
+export function parsePlayers(transcript) {
+  const spoken = transcript.trim().replace(/[.!?]+$/, '');
+  const explicit = /^(?:hráči|hraci|mená|mena|players|names)\s*[: ,]+/iu;
+  const hasPrefix = explicit.test(spoken);
+  const names = spoken.replace(explicit, '').trim();
+  const separated = names.split(/\s*(?:,|\b(?:proti|versus|vs)\b)\s*/iu);
+  const pair = separated.length === 2 ? separated : names.split(/\s+/);
+  if (pair.length !== 2 || (!hasPrefix && parseScore(spoken))) return null;
+  if (!pair.every(name => name.length <= 40 && /^\p{L}[\p{L}\p{M}'’ -]*$/u.test(name))) return null;
+  return pair.map(name => name.toLocaleUpperCase('sk'));
+}
+
+
+export function setWinner(left, right) {
+  if (Math.max(left, right) < 11 || Math.abs(left - right) < 2) return null;
+  return left > right ? 'left' : 'right';
+}
+
+export function servingSide(first, left, right) {
+  const total = left + right;
+  const switches = total < 20 ? Math.floor(total / 2) : 10 + total - 20;
+  return switches % 2 === 0 ? first : first === 'left' ? 'right' : 'left';
+}
+
+export function parseScoreSeries(transcript) {
+  const direct = parseScore(transcript);
+  if (direct) return [direct];
+  const words = transcript.trim().replace(/[,;.!?]+/g, ' ').split(/\s+/);
+  if (words.length < 2 || words.length > 12 || /^(?:sety|sets)$/iu.test(words[0])) return [];
+  // Continuous recognition sometimes returns several rapid calls as one result.
+  const paths = [];
+  function collect(start, series) {
+    if (paths.length > 1) return;
+    if (start === words.length) {
+      if (series.length >= 2) paths.push(series);
+      return;
+    }
+    for (let end = start + 1; end <= words.length; end += 1) {
+      const part = words.slice(start, end).join(' ');
+      if (end === start + 1 && !/^\d{2}$/.test(part)) continue;
+      const score = parseScore(part);
+      if (score && 'left' in score) collect(end, [...series, score]);
+    }
+  }
+  collect(0, []);
+  return paths.length === 1 ? paths[0] : [];
+}
