@@ -332,11 +332,27 @@ finishDialog.addEventListener('close', async () => {
   }
 });
 
+const desktopBrave = Boolean(navigator.brave?.isBrave)
+  && !/Android|iPhone|iPad/i.test(navigator.userAgent);
+function speechServiceMessage() {
+  if (desktopBrave) {
+    return t(
+      'Brave na počítači podporuje iba anglické povely. Pre slovenčinu otvor tabuľu v Google Chrome.',
+      'In Brave 1.100+, download the English speech model in Settings or open this page in Google Chrome.'
+    );
+  }
+  return t(
+    'Služba rozpoznávania reči je nedostupná. Skontroluj pripojenie a skús mikrofón zapnúť znova.',
+    'Speech recognition is unavailable. Check your connection and try the microphone again.'
+  );
+}
+
 const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 function showUnavailable() {
   voice.disabled = true;
   status.textContent = !window.isSecureContext
     ? t('Mikrofón na tablete vyžaduje HTTPS.', 'The microphone on a tablet requires HTTPS.')
+    : desktopBrave ? speechServiceMessage()
     : t('Tento prehliadač neponúka hlasové rozpoznávanie.', 'This browser does not support speech recognition.');
 }
 if (!SpeechRecognition || !window.isSecureContext) {
@@ -453,12 +469,16 @@ if (!SpeechRecognition || !window.isSecureContext) {
   recognition.onerror = event => {
     if (!listening || event.error === 'no-speech') return;
     showVoiceState(false);
+    if (desktopBrave && ['network', 'language-not-supported', 'language-unavailable', 'service-not-allowed'].includes(event.error)) {
+      status.textContent = speechServiceMessage();
+      return;
+    }
     status.textContent = {
       'not-allowed': t('Povoľ mikrofón a rozpoznávanie reči v nastaveniach.', 'Allow microphone access and speech recognition in settings.'),
       'service-not-allowed': t('Prehliadač nepovolil službu rozpoznávania reči.', 'The browser blocked the speech service.'),
       'language-not-supported': t('Hlasová služba nepodporuje slovenčinu.', 'The speech service does not support English.'),
       'audio-capture': t('Mikrofón nie je dostupný.', 'Microphone unavailable.'),
-      network: t('Hlasová služba je nedostupná. Skontroluj pripojenie.', 'Speech service unavailable. Check your connection.'),
+      network: speechServiceMessage(),
     }[event.error] || t('Počúvanie sa prerušilo. Zapni mikrofón znova.', 'Listening stopped. Turn the microphone on again.');
   };
   recognition.onend = () => {
