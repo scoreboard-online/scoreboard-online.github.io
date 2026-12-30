@@ -1,4 +1,4 @@
-import { language, setLanguage, t, translatePage } from './language.js';
+import { language, locale, setLanguage, supportedLanguage, t, translatePage } from './language.js';
 import { emptyScore, MAX_SCORE, isNextPoint, normalizePlayer, openingNameWords, parsePlayers, parseScoreSeries, parseSingleScore, recoverScoreFromTranscript, resolveOpeningPlayers, servingSide, setWinner } from './score.js';
 
 import { createMatchHistory } from './matches.js';
@@ -26,11 +26,11 @@ try {
 } catch {
   // Voice and manual input still work without a saved list.
 }
-if (launchLanguage === 'en' || launchLanguage === 'sk') setLanguage(launchLanguage);
+if (supportedLanguage(launchLanguage)) setLanguage(launchLanguage);
 
-const namesPrompt = () => t('Povedz mená hráčov.', 'Say the player names.');
-const scorePrompt = () => t('Povedz „jedna nula“.', 'Say “one zero”.');
-const defaultPlayerName = index => t('HRÁČ ', 'PLAYER ') + (index + 1);
+const namesPrompt = () => t('Povedz mená hráčov.', 'Say the player names.', 'Назвіть імена гравців.');
+const scorePrompt = () => t('Povedz „jedna nula“.', 'Say “one zero”.', 'Скажіть «один нуль».');
+const defaultPlayerName = index => t('HRÁČ ', 'PLAYER ', 'ГРАВЕЦЬ ') + (index + 1);
 const labelFor = tile => t(tile.dataset.label, tile.dataset.labelEn);
 let changeSpeechLanguage = () => {};
 let onSetCompleted = () => {};
@@ -129,7 +129,7 @@ function render() {
   rightName.textContent = players[1] || defaultPlayerName(1);
   undo.disabled = history.length === 0 || finished?.saved === true || finished?.saving === true;
   const server = servingSide(firstServer, score.left, score.right);
-  serve.textContent = t('Podáva ', 'Serving: ') + (players[server === 'left' ? 0 : 1] || defaultPlayerName(server === 'left' ? 0 : 1));
+  serve.textContent = t('Podáva ', 'Serving: ', 'Подає: ') + (players[server === 'left' ? 0 : 1] || defaultPlayerName(server === 'left' ? 0 : 1));
   serve.disabled = Boolean(finished);
   format.value = targetSets;
   winnerBanner.hidden = !finished || Date.now() >= finished.hideAt;
@@ -415,7 +415,7 @@ if (!SpeechRecognition || !window.isSecureContext) {
   showUnavailable();
 } else {
   const recognition = new SpeechRecognition();
-  recognition.lang = t('sk-SK', 'en-GB');
+  recognition.lang = locale();
   recognition.continuous = true;
   recognition.interimResults = true;
   recognition.maxAlternatives = 5;
@@ -577,10 +577,10 @@ if (!SpeechRecognition || !window.isSecureContext) {
         }
       }
       if (completedSets.length !== previousSets) {
-        status.textContent = t('Set skončil ', 'Set finished ') + left + ' : ' + right;
+        status.textContent = t('Set skončil ', 'Set finished ', 'Сет завершено ') + left + ' : ' + right;
         break;
       }
-      status.textContent = (isPoints ? t('Body ', 'Sets ') : t('Sety ', 'Sets ')) + left + ' : ' + right;
+      status.textContent = (isPoints ? t('Body ', 'Points ', 'Очки ') : t('Sety ', 'Sets ', 'Сети ')) + left + ' : ' + right;
     }
     return acceptedPoints;
   }
@@ -645,7 +645,9 @@ if (!SpeechRecognition || !window.isSecureContext) {
   function showVoiceState(active) {
     listening = active;
     voice.setAttribute('aria-pressed', String(active));
-    voice.textContent = active ? t('Vypnúť mikrofón', 'Turn off microphone') : t('Zapnúť mikrofón', 'Turn on microphone');
+    voice.textContent = active
+      ? t('Vypnúť mikrofón', 'Turn off microphone', 'Вимкнути мікрофон')
+      : t('Zapnúť mikrofón', 'Turn on microphone', 'Увімкнути мікрофон');
     if (!active) {
       clearTimeout(flushTimer);
       closeAudio();
@@ -703,13 +705,13 @@ if (!SpeechRecognition || !window.isSecureContext) {
       openingNames = [];
       captureOpeningNames = needsOpeningNames();
       pendingPoint = undefined;
-      status.textContent = t('Pripájam mikrofón…', 'Connecting to microphone…');
+      status.textContent = t('Pripájam mikrofón…', 'Connecting to microphone…', 'Підключення мікрофона…');
       start();
       void keepScreenOn();
     }
   });
   changeSpeechLanguage = () => {
-    recognition.lang = t('sk-SK', 'en-GB');
+    recognition.lang = locale();
     clearOpeningCandidate();
     clearScoreCandidate();
     acceptedOpeningIndex = undefined;
@@ -726,7 +728,7 @@ if (!SpeechRecognition || !window.isSecureContext) {
         recognition.abort();
       }
     } else {
-      voice.textContent = t('Zapnúť mikrofón', 'Turn on microphone');
+      voice.textContent = t('Zapnúť mikrofón', 'Turn on microphone', 'Увімкнути мікрофон');
     }
   };
   recognition.onstart = () => {
@@ -785,7 +787,7 @@ if (!SpeechRecognition || !window.isSecureContext) {
         clearOpeningCandidate();
         if (names.length >= 2) openingNames = [];
         status.textContent = openingNames.length
-          ? t('Povedz meno druhého hráča.', 'Say the second player’s name.')
+          ? t('Povedz meno druhého hráča.', 'Say the second player’s name.', 'Назвіть ім’я другого гравця.')
           : namesPrompt();
         continue;
       }
@@ -823,7 +825,7 @@ if (!SpeechRecognition || !window.isSecureContext) {
       }
       if (!scores.length && single !== undefined) {
         pendingPoint = { value: single, time: now };
-        status.textContent = t('Povedz druhé číslo skóre.', 'Say the second score number.');
+        status.textContent = t('Povedz druhé číslo skóre.', 'Say the second score number.', 'Назвіть друге число рахунку.');
         continue;
       }
       pendingPoint = undefined;

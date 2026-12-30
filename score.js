@@ -39,17 +39,37 @@ for (const [word, value] of [...englishNumbers]) {
   }
 }
 
+const ukrainianUnits = ['нуль', 'один', 'два', 'три', 'чотири', 'пять', 'шість', 'сім', 'вісім', 'девять'];
+const ukrainianTeens = ['десять', 'одинадцять', 'дванадцять', 'тринадцять', 'чотирнадцять',
+  'пятнадцять', 'шістнадцять', 'сімнадцять', 'вісімнадцять', 'девятнадцять'];
+const ukrainianNumbers = new Map([
+  ...ukrainianUnits.map((word, value) => [word, value]),
+  ...ukrainianTeens.map((word, index) => [word, index + 10]),
+  ['ноль', 0], ['нуля', 0], ['одна', 1], ['одне', 1], ['дві', 2], ['сто', 100],
+]);
+['двадцять', 'тридцять', 'сорок', 'пятдесят', 'шістдесят', 'сімдесят', 'вісімдесят', 'девяносто']
+  .forEach((word, index) => {
+    const base = (index + 2) * 10;
+    ukrainianNumbers.set(word, base);
+    ukrainianUnits.slice(1).forEach((unit, offset) => ukrainianNumbers.set(word + unit, base + offset + 1));
+  });
+for (const [word, value] of [...ukrainianNumbers]) {
+  if (value > 0 && value < 100) ukrainianNumbers.set('сто' + word, 100 + value);
+}
+
 function numberValue(words) {
   const phrase = words.join(' ');
   if (/^\d{1,3}$/.test(phrase)) {
     const value = Number(phrase);
     return value <= MAX_SCORE ? value : undefined;
   }
-  return numbers.get(words.join('')) ?? englishNumbers.get(words.join(''));
+  const joined = words.join('');
+  return numbers.get(joined) ?? englishNumbers.get(joined) ?? ukrainianNumbers.get(joined);
 }
 
 function spokenWords(transcript) {
-  return transcript.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  return transcript.toLowerCase().normalize('NFD').replace(/(\p{Script=Latin})\p{M}+/gu, '$1')
+    .normalize('NFC').replace(/['’ʼ]/g, '')
     .replace(/[.,!?–—:/;−-]+/g, ' ').trim().split(/\s+/);
 }
 
@@ -59,8 +79,8 @@ export function parseSingleScore(transcript) {
 
 export function parseScore(transcript) {
   const words = spokenWords(transcript);
-  const sets = ['sety', 'sets'].includes(words[0]);
-  if (sets || words[0] === 'stav' || words[0] === 'skore' || words[0] === 'score') words.shift();
+  const sets = ['sety', 'sets', 'сети', 'партії'].includes(words[0]);
+  if (sets || ['stav', 'skore', 'score', 'рахунок'].includes(words[0])) words.shift();
 
   // A recognizer can join two spoken digits into one token, e.g. "jedna nula" → "10".
   if (words.length === 1 && /^\d{2}$/.test(words[0])) {
@@ -68,12 +88,12 @@ export function parseScore(transcript) {
   }
 
   // A separator removes ambiguity when the recognizer writes compound numbers as separate words.
-  const separator = words.findIndex(word => ['ku', 'k', 'to'].includes(word));
+  const separator = words.findIndex(word => ['ku', 'k', 'to', 'до'].includes(word));
   let candidates = separator < 0
     ? words.slice(1).map((_, index) => [words.slice(0, index + 1), words.slice(index + 1)])
     : [[words.slice(0, separator), words.slice(separator + 1)]];
   const joined = words[0];
-  if (words.length === 1 && /^[a-z]+$/.test(joined) && numberValue(words) === undefined) {
+  if (words.length === 1 && /^\p{L}+$/u.test(joined) && numberValue(words) === undefined) {
     candidates = [...joined.slice(1)].map((_, index) => {
       const split = index + 1;
       return [[joined.slice(0, split)], [joined.slice(split)]];
@@ -146,7 +166,7 @@ export function parseScoreSeries(transcript) {
 
 export function openingNameWords(transcript) {
   return (transcript.match(/\p{L}[\p{L}\p{M}'’-]*/gu) || [])
-    .filter(word => !/^(?:a|and|proti|versus|vs)$/iu.test(word) && word.length <= 40);
+    .filter(word => !/^(?:a|and|proti|versus|vs|і|й|та|проти)$/iu.test(word) && word.length <= 40);
 }
 
 export function resolveOpeningPlayers(words, roster, aliases) {
