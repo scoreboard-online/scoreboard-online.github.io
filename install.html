@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#000000">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="install.js"></script>
+  <title>SCOREBOARD Online</title>
+</head>
+<body>
+  <main class="install-page">
+    <a class="install-link" href="./" data-en="Back to scoreboard">Späť na tabuľu</a>
+    <h1 data-en="Install SCOREBOARD Online">Nainštalovať SCOREBOARD Online</h1>
+    <button class="install-link" id="install-app" type="button" hidden data-en="Install on this device">Nainštalovať na tomto zariadení</button>
+    <p id="install-status" role="status" hidden></p>
+    <div class="install-platforms">
+      <section>
+        <h2>MacBook</h2>
+        <p data-en="In Chrome, use the install icon in the address bar or choose ⋮ → Cast, save and share → Install page as app. The app opens in its own window.">V Chrome klikni na ikonu inštalácie v adresnom riadku alebo vyber ⋮ → Prenášať, ukladať a zdieľať → Nainštalovať stránku ako aplikáciu. Aplikácia sa otvorí vo vlastnom okne.</p>
+      </section>
+      <section>
+        <h2>Android</h2>
+        <p data-en="Open this page in Chrome and choose ⋮ → Add to Home screen → Install. Open SCOREBOARD from your home screen.">Otvor túto stránku v Chrome a vyber ⋮ → Pridať na plochu → Nainštalovať. SCOREBOARD potom otvor z plochy.</p>
+      </section>
+      <section>
+        <h2>Windows</h2>
+        <p data-en="In Chrome, use the install icon in the address bar or choose ⋮ → Cast, save and share → Install page as app.">V Chrome klikni na ikonu inštalácie v adresnom riadku alebo vyber ⋮ → Prenášať, ukladať a zdieľať → Nainštalovať stránku ako aplikáciu.</p>
+      </section>
+      <section>
+        <h2>iPad</h2>
+        <p data-en="Open this page in Safari, tap Share → Add to Home Screen, and enable Open as Web App if offered.">Otvor túto stránku v Safari, vyber Zdieľať → Pridať na plochu a zapni Otvoriť ako webovú aplikáciu, ak sa táto možnosť zobrazí.</p>
+      </section>
+    </div>
+    <p data-en="Allow microphone access when you start voice scoring. SCOREBOARD does not save audio. The browser may use an online speech service.">Pri hlasovom ovládaní povoľ mikrofón. SCOREBOARD zvuk neukladá. Prehliadač môže používať online službu rozpoznávania reči.</p>
+  </main>
+</body>
+</html>

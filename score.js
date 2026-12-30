@@ -172,3 +172,10 @@ export function resolveOpeningPlayers(words, roster, aliases) {
 export function normalizePlayer(name) {
   return name.toLocaleLowerCase('sk').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
 }
+
+
+export function isNextPoint(previous, next) {
+  const leftGain = next.left - previous.left;
+  const rightGain = next.right - previous.right;
+  return (leftGain === 1 && rightGain === 0) || (leftGain === 0 && rightGain === 1);
+}

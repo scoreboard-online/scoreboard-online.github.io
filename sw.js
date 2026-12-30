@@ -1,6 +1,6 @@
-const cacheName = 'stolny-tenis-v40';
+const cacheName = 'stolny-tenis-v41';
 const files = ['./', './index.html', './style.css', './app.js', './score.js', './matches.js', './language.js',
-  './manifest.webmanifest', './icon-192.png', './icon-512.png'];
+  './install.html', './install.js', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(files)));
@@ -19,7 +19,7 @@ self.addEventListener('fetch', event => {
     try {
       return await fetch(event.request);
     } catch {
-      return await cache.match(event.request)
+      return await cache.match(event.request, { ignoreSearch: true })
         || (event.request.mode === 'navigate' && await cache.match('./index.html'))
         || Response.error();
     }

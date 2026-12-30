@@ -1,5 +1,5 @@
 import { language, setLanguage, t, translatePage } from './language.js';
-import { emptyScore, MAX_SCORE, normalizePlayer, openingNameWords, parsePlayers, parseScoreSeries, parseSingleScore, recoverScoreFromTranscript, resolveOpeningPlayers, servingSide, setWinner } from './score.js';
+import { emptyScore, MAX_SCORE, isNextPoint, normalizePlayer, openingNameWords, parsePlayers, parseScoreSeries, parseSingleScore, recoverScoreFromTranscript, resolveOpeningPlayers, servingSide, setWinner } from './score.js';
 
 import { createMatchHistory } from './matches.js';
 
@@ -555,10 +555,11 @@ if (!SpeechRecognition || !window.isSecureContext) {
       const isPoints = 'left' in values;
       const left = isPoints ? values.left : values.leftSets;
       const right = isPoints ? values.right : values.rightSets;
-      if (isPoints && (left < score.left || right < score.right)) {
+      if (isPoints && !isNextPoint(score, values)) {
+        if (left === score.left && right === score.right) continue;
         status.textContent = t(
-          'Zachytené ' + left + ' : ' + right + '. Na ubratie bodu použi dotykovú opravu.',
-          'Heard ' + left + ' : ' + right + '. Use the touch controls to subtract a point.'
+          'Zachytené ' + left + ' : ' + right + '. Ohlás stav po jednom novom bode.',
+          'Heard ' + left + ' : ' + right + '. Call the score after one new point.'
         );
         continue;
       }
@@ -802,7 +803,11 @@ if (!SpeechRecognition || !window.isSecureContext) {
       if (!scores.length) {
         const alternatives = Array.from(result).slice(1)
           .map(item => parseScoreSeries(item.transcript)).filter(items => items.length);
-        if (alternatives.length && alternatives.every(items => JSON.stringify(items) === JSON.stringify(alternatives[0]))) {
+        const plausible = alternatives.filter(items => items.length === 1 && isNextPoint(score, items[0]));
+        if (plausible.length && plausible.every(items => JSON.stringify(items) === JSON.stringify(plausible[0]))) {
+          [scores] = plausible;
+        } else if (!scores.length && alternatives.length
+            && alternatives.every(items => JSON.stringify(items) === JSON.stringify(alternatives[0]))) {
           [scores] = alternatives;
         }
       }
@@ -824,7 +829,8 @@ if (!SpeechRecognition || !window.isSecureContext) {
       pendingPoint = undefined;
       if (scores.length) {
         if (scoreCandidate?.index === index) clearScoreCandidate();
-        if (applySpokenScores(scores)) renewListening = true;
+        applySpokenScores(scores);
+        renewListening = true;
       } else {
         const explicit = /^(?:hráči|hraci|mená|mena|players|names)\s*[: ,]+/iu.test(transcript);
         const pair = explicit && parsePlayers(transcript);

@@ -2,6 +2,8 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
+  <meta name="referrer" content="no-referrer">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#000000">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -48,6 +50,7 @@
       <button id="finish" data-en="Save match">Uložiť zápas</button>
       <button id="results" data-en="Results">Výsledky</button>
       <button id="reset" data-en="New match">Nový zápas</button>
+      <a class="install-link" href="install.html" data-en="Install app">Stiahnuť aplikáciu</a>
       <div class="languages" role="group" aria-label="Jazyk" data-aria-en="Language">
         <button type="button" data-language="en" aria-label="English" title="English"><span aria-hidden="true">🇬🇧</span></button>
         <button type="button" data-language="sk" aria-label="Slovenčina" title="Slovenčina"><span aria-hidden="true">🇸🇰</span></button>

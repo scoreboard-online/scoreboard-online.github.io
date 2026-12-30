@@ -8,7 +8,7 @@ V priečinku projektu spusti `python3 -m http.server 8080 --bind 127.0.0.1` a ot
 
 ## Pridanie na tablet
 
-Súbory aplikácie nahraj na statický web s HTTPS. Na Androide otvor jeho adresu v Chrome a v ponuke vyber inštaláciu alebo pridanie na plochu. Na iPade otvor adresu v Safari, vyber Zdieľať a Pridať na plochu. Ak prehliadač ponúkne možnosť Otvoriť ako webovú aplikáciu, zapni ju. Tablet otoč na šírku.
+Na verejnej HTTPS adrese otvor **Stiahnuť aplikáciu**. Stránka ponúka inštaláciu pre MacBook, Windows, Android a iPad. Aplikácia sa inštaluje z prehliadača ako webová aplikácia. Na Androide otvor jeho adresu v Chrome a v ponuke vyber inštaláciu alebo pridanie na plochu. Na iPade otvor adresu v Safari, vyber Zdieľať a Pridať na plochu. Ak prehliadač ponúkne možnosť Otvoriť ako webovú aplikáciu, zapni ju. Tablet otoč na šírku.
 
 ## Ovládanie
 
@@ -25,7 +25,7 @@ Set sa ukončí po dosiahnutí aspoň 11 bodov s náskokom dvoch. Podanie sa str
 
 ## Spoločná história na serveri
 
-Spusti `node server.mjs` pomocou Node.js 22 alebo novšieho a otvor `http://localhost:8080`. Na nasadenie pre tablety sprístupni server cez HTTPS pomocou reverzného proxy a obmedz prístup na klubovú sieť alebo prihlásených používateľov na úrovni proxy. Server predvolene počúva iba lokálne. Nastavenia `SCORE_HOST`, `PORT` a `SCORE_DATA_DIR` umožňujú zmeniť adresu, port a priečinok výsledkov. Použi jednu inštanciu servera a trvalý disk pre súbor `results.json`.
+Spusti `node server.mjs` pomocou Node.js 22 alebo novšieho a otvor `http://localhost:8080`. Na nasadenie pre tablety sprístupni server cez HTTPS pomocou reverzného proxy a obmedz prístup na klubovú sieť alebo prihlásených používateľov na úrovni proxy. Server predvolene počúva iba lokálne. Nastavenia `SCORE_HOST`, `PORT` a `SCORE_DATA_DIR` umožňujú zmeniť adresu, port a priečinok výsledkov. Pri reverznom proxy nastav napríklad `SCORE_PUBLIC_ORIGIN=https://tabula.example.com` a zachovaj pôvodnú hlavičku Host. Použi jednu inštanciu servera a trvalý disk pre súbor `results.json`.
 
 Keď je server dostupný, aplikácia odošle uložené výsledky automaticky. Ak spojenie vypadne, skúsi odoslanie pri obnovení siete alebo pri ďalšom otvorení histórie. Pri statickom hostingu zostávajú výsledky v zariadení a dá sa stiahnuť textový súbor.
 
@@ -33,3 +33,8 @@ Ručné opravy bodov sa ukladajú s časom, stranou, hodnotou pred a po oprave a
 
 
 Vlajky v spodnej lište prepínajú angličtinu a slovenčinu vrátane mikrofónu. Predvolená je angličtina a výber zostáva uložený v prehliadači.
+
+
+## Hlasové povely a súkromie
+
+Hlasom sa dá zapísať iba jeden nový bod na jednej strane. Opravy urob dotykom. Tabuľa potvrdí prijatý bod krátkym tónom a otvorí novú reláciu rozpoznávania. Aplikácia nevytvára ani neukladá zvukové nahrávky. Prehliadač môže zvuk spracúvať svojou online službou. Pri otvorení na GitHub Pages sa výsledky ukladajú v zariadení.

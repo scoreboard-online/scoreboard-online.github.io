@@ -8,8 +8,14 @@ const root = new URL('./', import.meta.url);
 const dataDirectory = resolve(process.env.SCORE_DATA_DIR || fileURLToPath(new URL('./data/', root)));
 mkdirSync(dataDirectory, { recursive: true });
 const database = resolve(dataDirectory, 'results.json');
+const port = Number(process.env.PORT || 8080);
+const publicOrigin = process.env.SCORE_PUBLIC_ORIGIN ? new URL(process.env.SCORE_PUBLIC_ORIGIN) : null;
+const allowedHosts = new Set([ 'localhost', '127.0.0.1', '[::1]' ]
+  .flatMap(host => [host, host + ':' + port]));
+if (publicOrigin) allowedHosts.add(publicOrigin.host);
 const assets = new Map([
   ['/', ['index.html', 'text/html']], ['/index.html', ['index.html', 'text/html']],
+  ['/install.html', ['install.html', 'text/html']], ['/install.js', ['install.js', 'text/javascript']],
   ['/style.css', ['style.css', 'text/css']], ['/app.js', ['app.js', 'text/javascript']],
   ['/score.js', ['score.js', 'text/javascript']], ['/matches.js', ['matches.js', 'text/javascript']],
   ['/language.js', ['language.js', 'text/javascript']],
@@ -62,28 +68,47 @@ function json(response, code, payload) {
 
 createServer(async (request, response) => {
   try {
+    response.setHeader('X-Content-Type-Options', 'nosniff');
+    response.setHeader('X-Frame-Options', 'DENY');
+    response.setHeader('Content-Security-Policy', "frame-ancestors 'none'");
+    response.setHeader('Referrer-Policy', 'no-referrer');
+    response.setHeader('Permissions-Policy', 'microphone=(self), camera=(), geolocation=()');
+    const host = request.headers.host;
+    if (!allowedHosts.has(host)) return json(response, 403, { error: 'Nepovolená adresa.' });
     const path = new URL(request.url, 'http://localhost').pathname;
     if (path === '/api/results') {
-      if (request.method === 'GET') return json(response, 200, loadResults());
-      if (request.method !== 'PUT') return json(response, 405, { error: 'Nepodporovaná metóda.' });
-      if (request.headers['sec-fetch-site'] === 'cross-site' || request.headers['content-type'] !== 'application/json') {
+      const origin = request.headers.origin;
+      const expectedOrigin = host === publicOrigin?.host ? publicOrigin.origin : 'http://' + host;
+      const site = request.headers['sec-fetch-site'];
+      if ((site && !['same-origin', 'none'].includes(site)) || (origin && origin !== expectedOrigin)) {
         return json(response, 403, { error: 'Nepovolená požiadavka.' });
       }
-      let body = '';
+      if (request.method === 'GET') return json(response, 200, loadResults());
+      if (request.method !== 'PUT') return json(response, 405, { error: 'Nepodporovaná metóda.' });
+      if (request.headers['content-type'] !== 'application/json') {
+        return json(response, 403, { error: 'Nepovolená požiadavka.' });
+      }
+      const chunks = [];
+      let size = 0;
       for await (const chunk of request) {
-        body += chunk;
-        if (Buffer.byteLength(body) > 1_048_576) return json(response, 413, { error: 'Príliš veľká požiadavka.' });
+        size += chunk.length;
+        if (size > 1_048_576) return json(response, 413, { error: 'Príliš veľká požiadavka.' });
+        chunks.push(chunk);
       }
       let result;
       try {
-        result = JSON.parse(body);
+        result = JSON.parse(Buffer.concat(chunks).toString('utf8'));
       } catch {
         return json(response, 400, { error: 'Požiadavka neobsahuje platné JSON.' });
       }
       if (!valid(result)) return json(response, 400, { error: 'Neplatný výsledok.' });
       const { id, date, players, left, right, leftSets, rightSets, corrections = [], completedSets = [], targetSets } = result;
       const records = loadResults().filter(record => record.id !== id);
-      records.push({ id, date, players, left, right, leftSets, rightSets, corrections, completedSets, targetSets });
+      const correctionLog = corrections.map(({ date, side, before, after, leftSets, rightSets, action }) =>
+        ({ date, side, before, after, leftSets, rightSets, action }));
+      const setScores = completedSets.map(({ left, right }) => ({ left, right }));
+      records.push({ id, date, players, left, right, leftSets, rightSets,
+        corrections: correctionLog, completedSets: setScores, targetSets });
       writeFileSync(database + '.tmp', JSON.stringify(records, null, 2), { mode: 0o600 });
       renameSync(database + '.tmp', database);
       return json(response, 200, { id });
@@ -100,4 +125,4 @@ createServer(async (request, response) => {
     if (!response.headersSent) json(response, 500, { error: 'Výsledkové úložisko je nedostupné.' });
     else response.end();
   }
-}).listen(Number(process.env.PORT || 8080), process.env.SCORE_HOST || '127.0.0.1');
+}).listen(port, process.env.SCORE_HOST || '127.0.0.1');
