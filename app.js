@@ -847,7 +847,10 @@ if ((!SpeechRecognition && !canUseOffline) || !window.isSecureContext) {
         acceptedOpeningIndex = undefined;
         if (!parseScoreSeries(transcript).length) continue;
       }
-      const single = parseSingleScore(transcript);
+      // A short Slovak “šesť” is sometimes transcribed as “česť” by the local model.
+      const offlineSix = recognition === offlineRecognition && language === 'sk'
+        && /^čes[ťt][.!?]?$/iu.test(transcript);
+      const single = offlineSix ? 6 : parseSingleScore(transcript);
       let scores = parseScoreSeries(transcript);
       const shortNumeric = /^\d{2}$/.test(transcript);
       if (single !== undefined && (!scores.length || (shortNumeric && !isNextPoint(score, scores[0])))) {

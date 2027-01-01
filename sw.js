@@ -1,4 +1,4 @@
-const cacheName = 'stolny-tenis-v44';
+const cacheName = 'stolny-tenis-v45';
 const voiceRuntimeCache = 'scoreboard-offline-runtime-v1';
 const voiceRuntime = new URL('./offline-model/', self.location.href).href;
 const files = ['./', './index.html', './style.css', './app.js', './score.js', './matches.js', './language.js',

@@ -130,7 +130,9 @@ export function createOfflineRecognition() {
       stream = input;
       await audio.audioWorklet.addModule(new URL('./offline-voice-capture.js', import.meta.url));
       if (context !== audio) return;
-      capture = new AudioWorkletNode(audio, 'scoreboard-audio-capture', { numberOfOutputs: 0 });
+      capture = new AudioWorkletNode(audio, 'scoreboard-audio-capture');
+      // Keep the worklet in the rendering graph. Its output is silent.
+      capture.connect(audio.destination);
       capture.port.onmessage = ({ data }) => consume(data);
       source = audio.createMediaStreamSource(stream);
       source.connect(capture);
