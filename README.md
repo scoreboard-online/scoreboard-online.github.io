@@ -38,3 +38,9 @@ Vlajky v spodnej lište prepínajú angličtinu a slovenčinu vrátane mikrofón
 ## Hlasové povely a súkromie
 
 Hlasom sa dá zapísať iba jeden nový bod na jednej strane. Opravy urob dotykom. Tabuľa potvrdí prijatý bod krátkym tónom a otvorí novú reláciu rozpoznávania. Aplikácia nevytvára ani neukladá zvukové nahrávky. Prehliadač môže zvuk spracúvať svojou online službou. Pri otvorení na GitHub Pages sa výsledky ukladajú v zariadení.
+
+## Použitie bez internetu
+
+Na každom zariadení otvor tabuľu raz s internetom a klikni na **Pripraviť offline hlas**. Po dokončení sťahovania približne 102 MB sa pri ďalšom zapnutí mikrofónu použije miestny model pre slovenčinu, angličtinu alebo ukrajinčinu. Dáta modelu ostávajú v úložisku konkrétneho prehliadača. Po vymazaní údajov stránky treba prípravu zopakovať.
+
+Pri hre môže stav hlásiť jeden hráč bežným hlasom. Stačí povedať body ľavého hráča. Ak sa zvýšili o jeden, bod dostane ľavý hráč. Ak zostali rovnaké, bod dostane pravý hráč. Môžeš aj vysloviť celé skóre. Rýchlosť prepisu závisí od zariadenia.

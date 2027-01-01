@@ -1,5 +1,6 @@
+import { createOfflineRecognition, offlineVoicePrepared, offlineVoiceSupported, prepareOfflineVoice } from './offline-voice.js';
 import { language, locale, setLanguage, supportedLanguage, t, translatePage } from './language.js';
-import { emptyScore, MAX_SCORE, isNextPoint, normalizePlayer, openingNameWords, parsePlayers, parseScoreSeries, parseSingleScore, recoverScoreFromTranscript, resolveOpeningPlayers, servingSide, setWinner } from './score.js';
+import { emptyScore, MAX_SCORE, inferPointFromLeft, isNextPoint, normalizePlayer, openingNameWords, parsePlayers, parseScoreSeries, parseSingleScore, recoverScoreFromTranscript, resolveOpeningPlayers, servingSide, setWinner } from './score.js';
 
 import { createMatchHistory } from './matches.js';
 
@@ -29,7 +30,8 @@ try {
 if (supportedLanguage(launchLanguage)) setLanguage(launchLanguage);
 
 const namesPrompt = () => t('Povedz mená hráčov.', 'Say the player names.', 'Назвіть імена гравців.');
-const scorePrompt = () => t('Povedz „jedna nula“.', 'Say “one zero”.', 'Скажіть «один нуль».');
+const scorePrompt = () => t('Povedz body ľavého hráča alebo celý stav.',
+  'Say the left player’s points or the full score.', 'Назвіть очки лівого гравця або повний рахунок.');
 const defaultPlayerName = index => t('HRÁČ ', 'PLAYER ', 'ГРАВЕЦЬ ') + (index + 1);
 const labelFor = tile => t(tile.dataset.label, tile.dataset.labelEn);
 let changeSpeechLanguage = () => {};
@@ -39,6 +41,7 @@ for (const button of document.querySelectorAll('[data-language]')) {
     if (language === button.dataset.language) return;
     setLanguage(button.dataset.language);
     translatePage();
+    renderOfflineControl();
     matchHistory.refresh();
     status.textContent = captureOpeningNames ? namesPrompt() : scorePrompt();
     changeSpeechLanguage();
@@ -80,7 +83,6 @@ let firstServer = 'left';
 let completedSets = [];
 let finished = null;
 let finishTimer;
-let pendingPoint;
 const winnerDuration = 30_000;
 let openingNames = [];
 let captureOpeningNames = true;
@@ -181,7 +183,6 @@ function advanceSet() {
 
 function update(values) {
   if (finished) return;
-  pendingPoint = undefined;
   const updatePoints = 'left' in values && 'right' in values;
   if (Object.entries(values).every(([key, value]) => score[key] === value)
       && !(updatePoints && (corrected.left || corrected.right))) return;
@@ -204,7 +205,6 @@ function update(values) {
 for (const button of document.querySelectorAll('[data-step]')) {
   button.addEventListener('click', () => {
     if (finished) return;
-    pendingPoint = undefined;
     const { side, step } = button.dataset;
     const before = score[side];
     const after = before + Number(step);
@@ -238,7 +238,6 @@ editor.addEventListener('close', () => {
 });
 undo.addEventListener('click', () => {
   if (!history.length || finished?.saved || finished?.saving) return;
-  pendingPoint = undefined;
   clearTimeout(finishTimer);
   const previous = history.pop();
   if (matchId !== previous.matchId) corrections = previous.corrections;
@@ -272,7 +271,6 @@ function resetBoard({ allowUndo = false } = {}) {
   captureOpeningNames = true;
   status.textContent = namesPrompt();
   clearTimeout(finishTimer);
-  pendingPoint = undefined;
   finished = null;
   completedSets = [];
   firstServer = 'left';
@@ -403,6 +401,41 @@ function speechServiceMessage() {
   );
 }
 
+const offlineButton = document.querySelector('#offline-voice');
+const canUseOffline = offlineVoiceSupported();
+let downloadingVoice = false;
+function renderOfflineControl() {
+  if (!offlineButton) return;
+  offlineButton.hidden = !canUseOffline;
+  offlineButton.disabled = downloadingVoice;
+  offlineButton.textContent = downloadingVoice
+    ? t('Sťahujem offline hlas…', 'Downloading offline voice…', 'Завантаження офлайн-мови…')
+    : offlineVoicePrepared()
+      ? t('Overiť offline hlas', 'Check offline voice', 'Перевірити офлайн-мову')
+      : t('Pripraviť offline hlas', 'Prepare offline voice', 'Підготувати офлайн-мову');
+}
+
+offlineButton?.addEventListener('click', async () => {
+  downloadingVoice = true;
+  renderOfflineControl();
+  status.textContent = t('Sťahujem model do zariadenia (asi 102 MB).', 'Downloading the on-device model (about 102 MB).',
+    'Завантаження моделі на пристрій (близько 65 МБ).');
+  try {
+    await prepareOfflineVoice();
+    status.textContent = t('Offline hlas je pripravený. Pri ďalšom zapnutí mikrofónu sa použije v zariadení.',
+      'Offline voice is ready. It will run on this device the next time you turn on the microphone.',
+      'Офлайн-мова готова. Увімкніть мікрофон, щоб використовувати її.');
+  } catch {
+    status.textContent = t('Offline model sa nepodarilo pripraviť. Skús znova s internetom.',
+      'Could not prepare the offline model. Try again with internet access.',
+      'Не вдалося підготувати офлайн-модель. Спробуйте з підключенням до Інтернету.');
+  } finally {
+    downloadingVoice = false;
+    renderOfflineControl();
+  }
+});
+renderOfflineControl();
+
 const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 function showUnavailable() {
   voice.disabled = true;
@@ -411,10 +444,25 @@ function showUnavailable() {
     : desktopBrave ? speechServiceMessage()
     : t('Tento prehliadač neponúka hlasové rozpoznávanie.', 'This browser does not support speech recognition.');
 }
-if (!SpeechRecognition || !window.isSecureContext) {
+if ((!SpeechRecognition && !canUseOffline) || !window.isSecureContext) {
   showUnavailable();
 } else {
-  const recognition = new SpeechRecognition();
+  const onlineRecognition = SpeechRecognition ? new SpeechRecognition() : null;
+  const offlineRecognition = canUseOffline ? createOfflineRecognition() : null;
+  let recognition = onlineRecognition || offlineRecognition;
+
+  function selectRecognition() {
+    const next = offlineRecognition && (offlineVoicePrepared() || !onlineRecognition)
+      ? offlineRecognition : onlineRecognition;
+    if (next === recognition) return;
+    for (const event of ['onstart', 'onend', 'onerror', 'onresult', 'onnomatch', 'onsoundstart',
+      'onsoundend', 'onspeechstart', 'onspeechend']) {
+      next[event] = recognition[event];
+      recognition[event] = null;
+    }
+    recognition = next;
+    recognition.lang = locale();
+  }
   recognition.lang = locale();
   recognition.continuous = true;
   recognition.interimResults = true;
@@ -503,7 +551,6 @@ if (!SpeechRecognition || !window.isSecureContext) {
       listenAfter = Date.now() + 210;
       void playCue(430, 0.035);
     }
-    pendingPoint = undefined;
     clearScoreCandidate();
     partialScores.clear();
     if (!matchWon) queueMicrotask(restartScoreListening);
@@ -591,7 +638,6 @@ if (!SpeechRecognition || !window.isSecureContext) {
     clearTimeout(flushTimer);
     clearScoreCandidate();
     partialScores.clear();
-    pendingPoint = undefined;
     recognition.abort();
   }
 
@@ -651,6 +697,7 @@ if (!SpeechRecognition || !window.isSecureContext) {
     if (!active) {
       clearTimeout(flushTimer);
       closeAudio();
+      recognition.release?.();
       if (wakeLock) void wakeLock.release();
     }
   }
@@ -692,6 +739,13 @@ if (!SpeechRecognition || !window.isSecureContext) {
     if (listening) {
       stopListening(t('Mikrofón je vypnutý.', 'Microphone is off.'));
     } else {
+      if ((!onlineRecognition || navigator.onLine === false) && !offlineVoicePrepared()) {
+        status.textContent = t('Offline hlas priprav raz s internetom tlačidlom Pripraviť offline hlas.',
+          'Prepare offline voice once while connected using the Prepare offline voice button.',
+          'Підготуйте офлайн-мову один раз із підключенням до Інтернету.');
+        return;
+      }
+      selectRecognition();
       voiceChannel?.postMessage('take-microphone');
       primeAudio();
       clearOpeningCandidate();
@@ -704,7 +758,6 @@ if (!SpeechRecognition || !window.isSecureContext) {
       partialScores.clear();
       openingNames = [];
       captureOpeningNames = needsOpeningNames();
-      pendingPoint = undefined;
       status.textContent = t('Pripájam mikrofón…', 'Connecting to microphone…', 'Підключення мікрофона…');
       start();
       void keepScreenOn();
@@ -717,7 +770,6 @@ if (!SpeechRecognition || !window.isSecureContext) {
     acceptedOpeningIndex = undefined;
     announceStart = true;
     partialScores.clear();
-    pendingPoint = undefined;
     showVoiceState(listening);
     if (listening) {
       if (restarting !== undefined) {
@@ -761,7 +813,7 @@ if (!SpeechRecognition || !window.isSecureContext) {
           status.textContent = t('Zachytené mená: ', 'Names heard: ') + transcript;
           continue;
         }
-        if (pendingPoint || !/\s|[:/–-]/.test(transcript)) continue;
+        if (!/\s|[:/–-]/.test(transcript)) continue;
         const series = parseScoreSeries(transcript);
         if (series.length) trackScoreCandidate(series, index);
         continue;
@@ -796,11 +848,11 @@ if (!SpeechRecognition || !window.isSecureContext) {
         if (!parseScoreSeries(transcript).length) continue;
       }
       const single = parseSingleScore(transcript);
-      const now = Date.now();
-      if (pendingPoint && now - pendingPoint.time > 4000) pendingPoint = undefined;
       let scores = parseScoreSeries(transcript);
-      if (!scores.length && pendingPoint && single !== undefined) {
-        scores = [{ left: pendingPoint.value, right: single }];
+      const shortNumeric = /^\d{2}$/.test(transcript);
+      if (single !== undefined && (!scores.length || (shortNumeric && !isNextPoint(score, scores[0])))) {
+        const inferred = inferPointFromLeft(score, single);
+        if (inferred && !partial) scores = [inferred];
       }
       if (!scores.length) {
         const alternatives = Array.from(result).slice(1)
@@ -823,12 +875,6 @@ if (!SpeechRecognition || !window.isSecureContext) {
           && partial.points.left + partial.points.right === score.left + score.right + 1) {
         scores = [partial.points];
       }
-      if (!scores.length && single !== undefined) {
-        pendingPoint = { value: single, time: now };
-        status.textContent = t('Povedz druhé číslo skóre.', 'Say the second score number.', 'Назвіть друге число рахунку.');
-        continue;
-      }
-      pendingPoint = undefined;
       if (scores.length) {
         if (scoreCandidate?.index === index) clearScoreCandidate();
         applySpokenScores(scores);
@@ -857,7 +903,7 @@ if (!SpeechRecognition || !window.isSecureContext) {
   recognition.onerror = event => {
     if (!listening || event.error === 'no-speech') return;
     if (event.error === 'aborted') return;
-    if (!desktopBrave && event.error === 'network' && retryCount < 2) {
+    if (recognition === onlineRecognition && !desktopBrave && event.error === 'network' && retryCount < 2) {
       retryCount += 1;
       status.textContent = t('Obnovujem hlasové počúvanie…', 'Reconnecting speech recognition…');
       return;
@@ -871,6 +917,9 @@ if (!SpeechRecognition || !window.isSecureContext) {
       'not-allowed': t('Povoľ mikrofón a rozpoznávanie reči v nastaveniach.', 'Allow microphone access and speech recognition in settings.'),
       'service-not-allowed': t('Prehliadač nepovolil službu rozpoznávania reči.', 'The browser blocked the speech service.'),
       'language-not-supported': t('Hlasová služba nepodporuje slovenčinu.', 'The speech service does not support English.'),
+      'offline-model': t('Offline model nie je dostupný. Priprav ho znova s internetom.',
+        'Offline model unavailable. Prepare it again while connected.',
+        'Офлайн-модель недоступна. Підготуйте її з підключенням до Інтернету.'),
       'audio-capture': t('Mikrofón nie je dostupný.', 'Microphone unavailable.'),
       network: speechServiceMessage(),
     }[event.error] || t('Počúvanie sa prerušilo. Zapni mikrofón znova.', 'Listening stopped. Turn the microphone on again.');

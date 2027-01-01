@@ -199,3 +199,14 @@ export function isNextPoint(previous, next) {
   const rightGain = next.right - previous.right;
   return (leftGain === 1 && rightGain === 0) || (leftGain === 0 && rightGain === 1);
 }
+
+
+export function inferPointFromLeft(previous, announcedLeft) {
+  if (announcedLeft === previous.left + 1 && announcedLeft <= MAX_SCORE) {
+    return { left: announcedLeft, right: previous.right };
+  }
+  if (announcedLeft === previous.left && previous.right < MAX_SCORE) {
+    return { left: announcedLeft, right: previous.right + 1 };
+  }
+  return null;
+}

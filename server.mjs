@@ -19,9 +19,24 @@ const assets = new Map([
   ['/style.css', ['style.css', 'text/css']], ['/app.js', ['app.js', 'text/javascript']],
   ['/score.js', ['score.js', 'text/javascript']], ['/matches.js', ['matches.js', 'text/javascript']],
   ['/language.js', ['language.js', 'text/javascript']],
+  ['/offline-voice.js', ['offline-voice.js', 'text/javascript']],
+  ['/offline-voice-worker.js', ['offline-voice-worker.js', 'text/javascript']],
+  ['/offline-voice-capture.js', ['offline-voice-capture.js', 'text/javascript']],
   ['/sw.js', ['sw.js', 'text/javascript']], ['/manifest.webmanifest', ['manifest.webmanifest', 'application/manifest+json']],
   ['/icon-192.png', ['icon-192.png', 'image/png']], ['/icon-512.png', ['icon-512.png', 'image/png']],
 ]);
+
+const voiceAssets = [
+  'runtime/transformers.min.js', 'runtime/ort-wasm-simd-threaded.jsep.mjs', 'runtime/ort-wasm-simd-threaded.jsep.wasm',
+  'whisper-base/config.json', 'whisper-base/generation_config.json', 'whisper-base/preprocessor_config.json',
+  'whisper-base/tokenizer.json', 'whisper-base/tokenizer_config.json',
+  'whisper-base/onnx/encoder_model_quantized.onnx', 'whisper-base/onnx/decoder_model_merged_quantized.onnx',
+];
+const voiceMime = { js: 'text/javascript', mjs: 'text/javascript', wasm: 'application/wasm', json: 'application/json' };
+for (const name of voiceAssets) {
+  const file = 'offline-model/' + name;
+  assets.set('/' + file, [file, voiceMime[name.split('.').at(-1)] || 'application/octet-stream']);
+}
 
 function loadResults() {
   try {
